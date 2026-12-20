@@ -1,5 +1,6 @@
 """Only in-memory records, with no release or Codex side effects."""
 
+import json
 import sqlite3
 import unittest
 
@@ -18,7 +19,7 @@ class QualityTest(unittest.TestCase):
             CREATE TABLE tasks(id TEXT PRIMARY KEY,iteration TEXT,kind TEXT,status TEXT);
             INSERT INTO members VALUES
                 ('lead','dev_lead','active'), ('dev','dev','active'), ('qa','qa','active'),
-                ('pm','pm','active'), ('rel','release','active');
+                ('pm','pm','active'), ('product','product','active'), ('rel','release','active');
         """
             + quality.SCHEMA
         )
@@ -62,6 +63,96 @@ class QualityTest(unittest.TestCase):
         self.check(case="limit")
         self.call("signoff")
         self.call("accept", "pm", decision="accept", evidence="review")
+
+    def prd_candidate(self):
+        self.call("candidate", "lead", "C2", **(self.spec | {"prd_revision": "PRD-1"}))
+        self.check(candidate="C2")
+        self.check(candidate="C2", case="limit")
+
+    def product_check(self, actor="product", **changes):
+        data = {"prd_revision": "PRD-1", "decision": "accept", "evidence": "PRD-1 / preview"}
+        return self.call("product-check", actor, "C2", **(data | changes))
+
+    def test_prd_candidate_separates_quality_product_and_pm(self):
+        self.prd_candidate()
+        approval = {"decision": "accept", "evidence": "review"}
+        with self.assertRaises(ValueError):
+            self.product_check()
+        self.call("signoff", candidate="C2")
+        with self.assertRaises(ValueError):
+            self.call("accept", "pm", "C2", **approval)
+        self.call("accept", "pm", "C2", decision="reject", evidence="waiting for product")
+        for changes in (
+            {"actor": "pm"},
+            {"prd_revision": "PRD-2"},
+            {"evidence": ""},
+            {"decision": "pass"},
+            {"prd_revision": None},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.product_check(**changes)
+        self.product_check(decision="reject")
+        with self.assertRaises(ValueError):
+            self.call("accept", "pm", "C2", **approval)
+        self.product_check()
+        self.call("accept", "pm", "C2", **approval)
+        state = self.call(candidate="C2")
+        self.assertEqual(state["prd_revision"], "PRD-1")
+        self.assertEqual(state["product_check"]["actor"], "product")
+        self.assertEqual(state["acceptance"]["actor"], "pm")
+        self.call("release", "rel", "C2", **self.release)
+
+    def test_prd_evidence_changes_invalidate_prior_decisions(self):
+        self.prd_candidate()
+        self.call("signoff", candidate="C2")
+        self.product_check()
+        self.call("accept", "pm", "C2", decision="accept", evidence="ok")
+        self.product_check(decision="reject", evidence="scope mismatch")
+        self.assertIsNone(self.call(candidate="C2")["acceptance"])
+        with self.assertRaises(ValueError):
+            self.call("release", "rel", "C2", **self.release)
+        self.product_check()
+        self.call("accept", "pm", "C2", decision="accept", evidence="ok")
+        self.call("signoff", candidate="C2")
+        self.assertIsNone(self.call(candidate="C2")["product_check"])
+        self.product_check()
+        self.call("accept", "pm", "C2", decision="accept", evidence="ok")
+        previous = self.call(candidate="C2")["checks"]["preview"]["id"]
+        self.check(candidate="C2", supersedes=previous)
+        state = self.call(candidate="C2")
+        self.assertIsNone(state["signoff"])
+        self.assertIsNone(state["product_check"])
+        self.assertIsNone(state["acceptance"])
+
+    def test_prd_rejects_role_and_status_changes(self):
+        self.prd_candidate()
+        self.call("signoff", candidate="C2")
+        self.db.execute("UPDATE members SET role='product' WHERE id IN ('lead','dev','qa')")
+        self.db.execute("UPDATE members SET status='draining' WHERE id='product'")
+        self.db.commit()
+        for actor in ("lead", "dev", "qa", "product"):
+            with self.subTest(actor=actor), self.assertRaises(ValueError):
+                self.product_check(actor)
+        self.db.execute("UPDATE members SET status='active' WHERE id='product'")
+        self.product_check()
+        self.db.execute("UPDATE members SET role='pm' WHERE id='product'")
+        with self.assertRaises(ValueError):
+            self.call("accept", "product", "C2", decision="accept", evidence="review")
+
+    def test_legacy_records_without_prd_remain_compatible(self):
+        self.call("candidate", "lead", **self.spec)
+        legacy = dict(self.spec, actor="lead")
+        self.db.execute(
+            "UPDATE quality_candidates SET details=? WHERE id='C1'", (json.dumps(legacy),)
+        )
+        self.call("candidate", "lead", **(self.spec | {"prd_revision": None}))
+        self.approve()
+        state = self.call()
+        self.assertIsNone(state["prd_revision"])
+        self.assertIsNone(state["product_check"])
+        self.assertEqual(state["acceptance"]["decision"], "accept")
+        with self.assertRaises(ValueError):
+            self.call("candidate", "lead", **(self.spec | {"prd_revision": "PRD-1"}))
 
     def test_version_is_immutable_and_new_candidates_are_isolated_by_iteration(self):
         self.approve()

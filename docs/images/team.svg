@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 706" width="1200" height="706" role="img" aria-labelledby="title desc">
   <title id="title">草台班子管理 · 团队组织架构</title>
-  <desc id="desc">用户与 PM 约定目标。PM 协调产品、开发组长、QA 组长及发布。开发和 QA 按需增减成员，组长仍直接参与开发与测试。</desc>
+  <desc id="desc">用户通过 PM 协调项目。PM 独立评估可行性、决定方向和优先级并对分歧作最终裁决，重大事项请用户决定。独立产品 Agent 负责需求调研、PRD、全程澄清与验收。开发组长和 QA 组长各自带队，发布负责人执行已获授权的交付。</desc>
   <style>
     text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif; fill: #123c40 }
     .heading { font-size: 31px; font-weight: 700 }
@@ -12,54 +12,59 @@
     .card { fill: white; stroke: #a7c9c4; stroke-width: 2 }
     .staff { fill: #dff2ed; stroke: #97c6be; stroke-width: 1.5 }
   </style>
-  <rect width="1200" height="620" rx="22" fill="#f5f9f7"/>
+  <rect width="1200" height="706" rx="22" fill="#f5f9f7"/>
   <rect x="34" y="32" width="12" height="29" rx="5" fill="#eb8735"/>
   <text class="heading" x="63" y="58">团队组织架构</text>
   <text class="tag" x="1165" y="54" text-anchor="end">草台班子管理　 /　 CODEX</text>
   <path d="M34 83H1166" stroke="#c8ddda" stroke-width="2"/>
 
   <g class="lines">
-    <path d="M302 158H384m-12-8 12 8-12 8m-58-16-12 8 12 8"/>
-    <path d="M600 207V246M166 278V256Q166 246 176 246H1024Q1034 246 1034 256V278M455 246V278M745 246V278"/>
-    <path d="M455 419V456M745 419V456"/>
+    <path d="M301 202H349 M311 194L301 202 311 210 M339 194L349 202 339 210"/>
+    <path d="M735 202H783 M745 194L735 202 745 210 M773 194L783 202 773 210"/>
+    <path d="M542 292V323 M204 358V335Q204 323 216 323H984Q996 323 996 335V358 M600 323V358"/>
+    <path d="M204 507V544 M600 507V544"/>
   </g>
-  <circle cx="600" cy="246" r="6" fill="#39827c"/>
-  <rect class="card" x="32" y="108" width="268" height="100" rx="15"/>
-  <rect x="388" y="106" width="424" height="104" rx="16" fill="#075c59"/>
+  <circle cx="542" cy="323" r="6" fill="#39827c"/>
+  <rect class="card" x="34" y="111" width="260" height="182" rx="15"/>
+  <rect x="356" y="111" width="372" height="182" rx="15" fill="#075c59"/>
+  <rect x="790" y="111" width="376" height="182" rx="15" fill="#fff6ec" stroke="#e9ad76" stroke-width="2"/>
   <g text-anchor="middle">
-    <text class="role" x="166" y="147">用户</text>
-    <text class="detail" x="166" y="182">方向、授权与关键取舍</text>
-    <text class="role white" x="600" y="147">PM Agent</text>
-    <text class="detail white" x="600" y="182">定优先级、协调资源、产品验收</text>
+    <text class="role" x="164" y="157">用户</text>
+    <text class="detail" x="164" y="198">与 PM 讨论目标</text>
+    <text class="detail" x="164" y="231">明确授权边界</text>
+    <text class="detail" x="164" y="264">决定重大事项</text>
+    <text class="role white" x="542" y="157">PM Agent</text>
+    <text class="detail white" x="542" y="198">独立评估可行性与投入产出</text>
+    <text class="detail white" x="542" y="231">决定项目方向、范围与优先级</text>
+    <text class="detail white" x="542" y="264">协调资源、裁决分歧、最终放行</text>
+    <text class="role" x="978" y="157">产品 Agent</text>
+    <text class="detail" x="978" y="198">收集需求、调研并维护 PRD</text>
+    <text class="detail" x="978" y="231">在已定范围内决定需求细节</text>
+    <text class="detail" x="978" y="264">全程参与开发、测试与业务验收</text>
   </g>
-  <rect x="876" y="112" width="6" height="89" rx="3" fill="#eb8735"/>
-  <text class="role" x="903" y="138" style="font-size:22px">四个会话即可起步</text>
-  <text class="detail" x="903" y="170">PM、开发、QA、发布</text>
-  <text class="detail" x="903" y="199">按迭代工作量调整人手</text>
 
-  <rect class="card" x="32" y="278" width="268" height="141" rx="15" stroke-dasharray="8 5"/>
-  <rect class="card" x="321" y="278" width="268" height="141" rx="15"/>
-  <rect class="card" x="611" y="278" width="268" height="141" rx="15"/>
-  <rect class="card" x="900" y="278" width="268" height="141" rx="15"/>
+  <rect class="card" x="34" y="358" width="340" height="149" rx="15"/>
+  <rect class="card" x="430" y="358" width="340" height="149" rx="15"/>
+  <rect class="card" x="826" y="358" width="340" height="149" rx="15"/>
   <g text-anchor="middle">
-    <text class="role" x="166" y="320">产品 Agent</text>
-    <text class="detail" x="166" y="361">澄清需求与验收场景</text>
-    <text class="detail" x="166" y="393">可由 PM 兼任</text>
-    <text class="role" x="455" y="320">开发组长 Agent</text>
-    <text class="detail" x="455" y="361">技术方案、拆单与集成</text>
-    <text class="detail" x="455" y="393">参与实现和疑难修复</text>
-    <text class="role" x="745" y="320">QA 组长 Agent</text>
-    <text class="detail" x="745" y="361">分配用例、汇总结论</text>
-    <text class="detail" x="745" y="393">亲测高风险路径</text>
-    <text class="role" x="1034" y="320">发布 Agent</text>
-    <text class="detail" x="1034" y="361">核对版本与操作范围</text>
-    <text class="detail" x="1034" y="393">按授权执行并核验</text>
-    <rect class="staff" x="321" y="456" width="268" height="98" rx="15"/>
-    <rect class="staff" x="611" y="456" width="268" height="98" rx="15"/>
-    <text class="role" x="455" y="496" style="font-size:22px">开发 Agent 01、02 …</text>
-    <text class="detail" x="455" y="531">实现、自测、修复</text>
-    <text class="role" x="745" y="496" style="font-size:22px">QA Agent 01、02 …</text>
-    <text class="detail" x="745" y="531">测试、提缺陷、复测</text>
-    <text class="detail" x="600" y="596">连线表示责任归属。QA 可在授权范围内直接联系本轮工单的开发负责人。</text>
+    <text class="role" x="204" y="403">开发组长 Agent</text>
+    <text class="detail" x="204" y="444">评估技术选型、难度与成本</text>
+    <text class="detail" x="204" y="478">设计方案、拆单、集成与修复</text>
+    <text class="role" x="600" y="403">QA 组长 Agent</text>
+    <text class="detail" x="600" y="444">核对验收边界、亲测关键路径</text>
+    <text class="detail" x="600" y="478">分配用例、独立出具测试结论</text>
+    <text class="role" x="996" y="403">发布 Agent</text>
+    <text class="detail" x="996" y="444">核对版本、证据与授权范围</text>
+    <text class="detail" x="996" y="478">执行获准操作并核验结果</text>
+    <rect class="staff" x="34" y="544" width="340" height="100" rx="15"/>
+    <rect class="staff" x="430" y="544" width="340" height="100" rx="15"/>
+    <text class="role" x="204" y="585" style="font-size:22px">开发 Agent 01、02 …</text>
+    <text class="detail" x="204" y="621">实现、自测、修复</text>
+    <text class="role" x="600" y="585" style="font-size:22px">QA Agent 01、02 …</text>
+    <text class="detail" x="600" y="621">执行测试、提缺陷、复测</text>
+    <text class="detail" x="600" y="682">产品与研发、QA 持续澄清需求。QA 可在授权范围内直接联系本轮工单的开发负责人。</text>
   </g>
+  <rect x="827" y="553" width="6" height="83" rx="3" fill="#eb8735"/>
+  <text class="role" x="852" y="583" style="font-size:22px">四方评审 PRD</text>
+  <text class="detail" x="852" y="619">PM、产品、开发组长、QA 组长</text>
 </svg>

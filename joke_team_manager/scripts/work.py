@@ -3,13 +3,15 @@
 import json
 import time
 
+import prd
 from store import DEV, QA, field, ident, member, need, row
 
 ASSIGNEES = {
     "dev": DEV,
     "qa": QA,
     "release": {"release"},
-    "product": {"pm", "product"},
+    "product": {"product"},
+    "research": {"pm"},
     "plan": {"pm", "dev_lead", "qa_lead", "qa"},
 }
 ORDER = "priority,first_at,id"
@@ -86,11 +88,14 @@ def insert(
     fingerprint=None,
 ):
     key, it = ident(d), iteration(db, ident(d, "iteration"))
+    revision = None if kind in prd.DISCOVERY else prd.baseline(db, it)
+    if "prd_revision" in d:
+        need(d["prd_revision"] == revision, "工单引用了过期的 PRD")
     now = time.time_ns()
     db.execute(
         """INSERT INTO tasks(id,iteration,kind,scope,criteria,priority,status,assignee,
-        primary_dev,backup,tester,source,target,fingerprint,first_at,updated,details)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        primary_dev,backup,tester,source,target,fingerprint,first_at,updated,details,prd_revision)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
             key,
             it,
@@ -109,6 +114,7 @@ def insert(
             now,
             now,
             json.dumps(d, ensure_ascii=False),
+            revision,
         ),
     )
     deps = d.get("depends", [])
@@ -151,16 +157,21 @@ def eligible(db, who, p):
 def defect(db, d, who):
     member(db, who, QA)
     it, fp = iteration(db, ident(d, "iteration")), field(d, "fingerprint")
+    revision = prd.baseline(db, it)
     for key in ("observed", "steps", "severity", "evidence", "found_in"):
         field(d, key)
     old = row(
-        db, "SELECT id,status FROM tasks WHERE kind='bug' AND iteration=? AND fingerprint=?", it, fp
+        db,
+        "SELECT id,status,prd_revision FROM tasks WHERE kind='bug' AND iteration=? AND fingerprint=?",
+        it,
+        fp,
     )
     if old:
         need(
             old["status"] not in CLOSED,
             f"旧缺陷 {old['id']} 已结单。复发时用新指纹登记回归单，source 关联旧编号",
         )
+        need(old["prd_revision"] == revision, "已有旧版缺陷，请先复核并关联当前定稿")
         return {"duplicate_of": old[0], "evidence_in_history": True}
     source, target = d.get("source"), d.get("target")
     if source is not None:
@@ -174,6 +185,7 @@ def defect(db, d, who):
             t["iteration"] == it and t["kind"] == "dev" and t["status"] != "cancelled",
             "target 必须是修复目标迭代的开发任务",
         )
+        need(t["prd_revision"] == revision, "旧版开发单只可作 source，请选新版 target 或交组长定责")
         primary, backup = t["primary_dev"], t["backup"]
         for candidate in (primary, backup):
             if eligible(db, candidate, priority(d)):
@@ -287,6 +299,7 @@ def run(db, action, d):
             "INSERT INTO iterations VALUES(?,?,?)",
             (ident(d), field(d, "goal"), field(d, "criteria")),
         )
+        db.execute("INSERT INTO prds VALUES(?,'research',NULL,'{}')", (ident(d),))
         return d
     if action == "task":
         return create_task(db, d, who)
@@ -296,6 +309,14 @@ def run(db, action, d):
         before = current(db, who)
         if action == "checkpoint":
             field(d, "note")
+        if before and before["kind"] not in prd.DISCOVERY:
+            state = prd.snapshot(db, before["iteration"])
+            if (
+                state["stage"] not in ("ready", "legacy")
+                or state["revision"] != before["prd_revision"]
+            ):
+                need(action == "checkpoint", "PRD 变化，请在安全点用 checkpoint 或 block 暂停")
+                update(db, before, status="blocked")
         after = take(db, who, action == "checkpoint")
         return {
             "current": after,
@@ -329,6 +350,21 @@ def run(db, action, d):
         return transfer(db, action, d, who, t)
     need(not row(db, "SELECT 1 FROM transfers WHERE task=?", t["id"]), "先完成或撤回交接")
     bug = t["kind"] == "bug"
+    if t["kind"] not in prd.DISCOVERY and action not in ("cancel", "block"):
+        revision = prd.baseline(db, t["iteration"])
+        if action == "rebind":
+            can_assign(db, who, t["kind"])
+            need(
+                revision and revision == field(d, "prd_revision") and t["prd_revision"] != revision,
+                "请核对旧任务和新定稿",
+            )
+            need(t["status"] != "running", "先在安全点暂停旧任务")
+            field(d, "note")
+            changes = {"prd_revision": revision, "criteria": field(d, "criteria")}
+            if bug and t["tester"] == t["assignee"]:
+                changes["status"] = "blocked"  # Requires integration of a fresh candidate.
+            return update(db, t, **changes)
+        need(t["prd_revision"] == revision, "工单仍绑定旧 PRD，请复核后改派或重新关联")
     if action == "pair":
         can_assign(db, who, "dev")
         need(t["kind"] == "dev", "请指定开发任务")
@@ -366,6 +402,10 @@ def run(db, action, d):
             t["iteration"],
         )
         need(record and record["id"] == candidate, "需要本轮最新候选")
+        need(
+            json.loads(record["details"]).get("prd_revision") == t["prd_revision"],
+            "缺陷必须集成到当前 PRD 对应的候选",
+        )
         revision = json.loads(record["details"])["revision"]
         for old_id in (t["candidate"], json.loads(t["details"])["found_in"]):
             if not old_id:
@@ -378,6 +418,13 @@ def run(db, action, d):
     need(t["assignee"] == who, "只能操作自己名下的任务")
     if action == "resume":
         need(t["status"] == "blocked", "任务未阻塞")
+        if bug and t["tester"] == who:
+            candidate = row(db, "SELECT details FROM quality_candidates WHERE id=?", t["candidate"])
+            need(
+                candidate
+                and json.loads(candidate["details"]).get("prd_revision") == t["prd_revision"],
+                "请先集成对应新定稿的候选",
+            )
         field(d, "note")
         return update(db, t, status="retest" if t["tester"] == who else "queued")
     need(t["status"] == "running", "先领取任务")
@@ -403,6 +450,7 @@ def run(db, action, d):
             "拒绝旧候选回执",
         )
         spec = json.loads(current_candidate["details"])
+        need(spec.get("prd_revision") == t["prd_revision"], "候选的 PRD 已过期")
         need(who not in spec["authors"] and who != spec["actor"], "不能复测自己的实现")
         result = field(d, "result")
         need(result in {"pass", "fail"}, "需要 pass 或 fail")

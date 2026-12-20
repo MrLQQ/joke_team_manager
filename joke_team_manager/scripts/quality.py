@@ -2,7 +2,9 @@
 
 import json
 
-ACTIONS = frozenset({"candidate", "quality", "check", "signoff", "accept", "release"})
+ACTIONS = frozenset(
+    {"candidate", "quality", "check", "signoff", "product-check", "accept", "release"}
+)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quality_candidates (
     seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, iteration TEXT NOT NULL,
@@ -35,9 +37,13 @@ def _values(data, field):
     return list(dict.fromkeys(_text(value, field) for value in values))
 
 
-def _role(db, actor):
+def _role(db, actor, *, active_only=False):
     row = db.execute("SELECT role, status FROM members WHERE id=?", (actor,)).fetchone()
-    if not row or row["status"] not in ("active", "draining"):
+    if (
+        not row
+        or row["status"] not in ("active", "draining")
+        or (active_only and row["status"] != "active")
+    ):
         raise ValueError("成员不存在或已停止工作")
     return row["role"]
 
@@ -46,6 +52,9 @@ def _new_candidate(db, candidate, actor, role, data):
     if role not in ("dev_lead", "dev"):
         raise ValueError("只能由开发组长或开发提交候选")
     record = _fields(data, "iteration revision location")
+    # The CLI binds the confirmed PRD. Legacy iterations have no revision.
+    prd = data.get("prd_revision")
+    record["prd_revision"] = None if prd is None else _text(prd, "prd_revision")
     record.update(actor=actor, cases=_values(data, "cases"), authors=_values(data, "authors"))
     for author in record["authors"]:
         if not db.execute("SELECT 1 FROM members WHERE id=?", (author,)).fetchone():
@@ -54,7 +63,9 @@ def _new_candidate(db, candidate, actor, role, data):
         "SELECT details FROM quality_candidates WHERE id=?", (candidate,)
     ).fetchone()
     if previous:
-        if json.loads(previous["details"]) != record:
+        existing = json.loads(previous["details"])
+        existing.setdefault("prd_revision", None)
+        if existing != record:
             raise ValueError("候选已存在且内容不同，请使用新的候选编号")
         return
     db.execute(
@@ -68,12 +79,13 @@ def _snapshot(db, candidate):
     if not row:
         raise ValueError("候选不存在")
     spec = json.loads(row["details"])
+    spec.setdefault("prd_revision", None)
     current = not db.execute(
         "SELECT 1 FROM quality_candidates WHERE iteration=? AND seq>?",
         (row["iteration"], row["seq"]),
     ).fetchone()
     checks, releases = {}, []
-    signoff = acceptance = None
+    signoff = product_check = acceptance = None
     # Results and decisions stay attached to the exact evidence on which they were made.
     for event in db.execute(
         "SELECT * FROM quality_events WHERE candidate=? ORDER BY id", (candidate,)
@@ -81,9 +93,11 @@ def _snapshot(db, candidate):
         item = dict(json.loads(event["details"]), id=event["id"], at=event["created_at"])
         if event["action"] == "check":
             checks[item["case"]] = item
-            signoff = acceptance = None
+            signoff = product_check = acceptance = None
         elif event["action"] == "signoff":
-            signoff, acceptance = item, None
+            signoff, product_check, acceptance = item, None, None
+        elif event["action"] == "product-check":
+            product_check, acceptance = item, None
         elif event["action"] == "accept":
             acceptance = item
         else:
@@ -105,6 +119,7 @@ def _snapshot(db, candidate):
         result=result,
         checks=checks,
         signoff=signoff,
+        product_check=product_check,
         acceptance=acceptance,
         open_bugs=bugs,
         releases=releases,
@@ -142,6 +157,40 @@ def _qa_record(db, action, actor, data, state):
     return {"result": state["result"]}
 
 
+def _decision(action, actor, data, state):
+    item = _fields(data, "decision evidence")
+    if item["decision"] not in ("accept", "reject"):
+        raise ValueError("核验或验收结论只能为 accept 或 reject")
+    approved = item["decision"] == "accept"
+    signoff = state["signoff"]
+    if action == "product-check":
+        item.update(_fields(data, "prd_revision"))
+        if item["prd_revision"] != state["prd_revision"]:
+            raise ValueError("产品核验必须对应候选绑定的定稿 PRD")
+        if not signoff:
+            raise ValueError("产品核验前需 QA 签署结论")
+        if (
+            actor in state["authors"]
+            or actor == state["actor"]
+            or actor == signoff["actor"]
+            or any(check["actor"] == actor for check in state["checks"].values())
+        ):
+            raise ValueError("产品核验人须独立于开发和 QA")
+    elif approved and state["prd_revision"] is not None:
+        review = state["product_check"]
+        if (
+            not review
+            or review["decision"] != "accept"
+            or review["prd_revision"] != state["prd_revision"]
+        ):
+            raise ValueError("需产品按同版 PRD 核验通过")
+        if review["actor"] == actor:
+            raise ValueError("PM 不得兼任同一候选的产品核验人")
+    if approved and (not signoff or signoff["result"] != "pass" or state["open_bugs"]):
+        raise ValueError("需 QA 签署通过且无未关闭缺陷")
+    return item
+
+
 def _release_record(data, state):
     item = _fields(data, "operation repo target revision result evidence")
     if item["operation"] not in (
@@ -166,7 +215,7 @@ def _release_record(data, state):
     if item["result"] != "verified":
         raise ValueError("发布记录只能为 verified 或 stopped")
     if not state["acceptance"] or state["acceptance"]["decision"] != "accept" or state["open_bugs"]:
-        raise ValueError("产品验收未通过或仍有未关闭缺陷")
+        raise ValueError("PM 最终验收未通过或仍有未关闭缺陷")
     item.update(_fields(data, "authorization observed"))
     if item["observed"] != item["revision"]:
         raise ValueError("实际版本与验收版本不一致，请登记停止原因并复核")
@@ -186,7 +235,7 @@ def run(db, action, data):
     if action == "quality":
         return _snapshot(db, candidate)
     actor = _text(data.get("actor"), "actor")
-    role = _role(db, actor)
+    role = _role(db, actor, active_only=action == "product-check")
     if action == "candidate":
         _new_candidate(db, candidate, actor, role, data)
     state = _snapshot(db, candidate)
@@ -196,14 +245,8 @@ def run(db, action, data):
         return state
     if action in ("check", "signoff") and role in ("qa", "qa_lead"):
         item = _qa_record(db, action, actor, data, state)
-    elif action == "accept" and role == "pm":
-        item = _fields(data, "decision evidence")
-        if item["decision"] not in ("accept", "reject"):
-            raise ValueError("产品验收只能为 accept 或 reject")
-        if item["decision"] == "accept" and (
-            not state["signoff"] or state["signoff"]["result"] != "pass" or state["open_bugs"]
-        ):
-            raise ValueError("需 QA 签署通过且无未关闭缺陷")
+    elif (action, role) in (("product-check", "product"), ("accept", "pm")):
+        item = _decision(action, actor, data, state)
     elif action == "release" and role == "release":
         item = _release_record(data, state)
     else:

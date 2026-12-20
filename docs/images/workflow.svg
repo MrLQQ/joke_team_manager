@@ -1,43 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" width="1200" height="650" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1132" width="1200" height="1132" role="img" aria-labelledby="title desc">
   <title id="title">草台班子管理 · 需求、缺陷与交付流程</title>
-  <desc id="desc">PM 确认范围，开发拆单并提测，QA 独立验证。缺陷直达主开发，主忙时找可接手的备开发，归属不明或主备均忙时找开发组长。修复后的新候选交原 QA 复测。通过后由 PM 验收产品，发布人只执行获准动作。</desc>
+  <desc id="desc">PM 与产品分别调研并交叉验证。产品起草 PRD，经四方评审和 PM 或用户裁决后更新。产品、研发和 QA 确认同一版本后，再制定方案、拆单和测试计划。缺陷直达主开发，主忙时找可接手的备开发，归属不明或主备均忙时找开发组长。修复后的新候选交原 QA 复测。测试通过后由产品核对需求，PM 最终放行，发布人只执行获准动作。</desc>
   <style>
     text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif; fill: #123c40 }
     .heading { font-size: 31px; font-weight: 700 }
     .tag { font-size: 17px; fill: #436865; letter-spacing: 1px }
     .step { font-size: 24px; font-weight: 700 }
     .detail { font-size: 19px; fill: #395d60 }
+    .phase { font-size: 22px; font-weight: 700; fill: #075c59 }
     .white { fill: white }
     .card { fill: white; stroke: #a7c9c4; stroke-width: 2 }
     .fix { fill: #fff6ec; stroke: #e9ad76; stroke-width: 2 }
     .label { font-size: 20px; font-weight: 600; fill: #a3450f }
     .lines { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
   </style>
-  <rect width="1200" height="650" rx="22" fill="#f5f9f7"/>
+  <rect width="1200" height="1132" rx="22" fill="#f5f9f7"/>
   <rect x="34" y="32" width="12" height="29" rx="5" fill="#eb8735"/>
   <text class="heading" x="63" y="58">需求、缺陷与交付流程</text>
   <text class="tag" x="1165" y="54" text-anchor="end">草台班子管理　 /　 CODEX</text>
   <path d="M34 83H1166" stroke="#c8ddda" stroke-width="2"/>
 
+
+  <text class="phase" x="36" y="129">01　需求调研</text>
+  <text class="detail" x="246" y="129">PM 与用户讨论方向并委派调研。产品收集需求，PM 独立核实可行性，双方对照结论。</text>
+  <path d="M36 156H1164" stroke="#c8ddda" stroke-width="2"/>
+
+  <text class="phase" x="36" y="201">02　四方评审</text>
+  <text class="detail" x="246" y="201">产品提交 PRD 草案，四方围绕同一版本交换意见，记录分歧和取舍依据。</text>
+  <g text-anchor="middle">
+    <rect class="card" x="36" y="228" width="267" height="145" rx="14"/>
+    <text class="step" x="169" y="270">产品</text>
+    <text class="detail" x="169" y="310">检查需求是否完整</text>
+    <text class="detail" x="169" y="342">权衡反馈，提出取舍</text>
+    <rect class="card" x="323" y="228" width="267" height="145" rx="14"/>
+    <text class="step" x="456" y="270">开发组长</text>
+    <text class="detail" x="456" y="310">比较选型、难度与成本</text>
+    <text class="detail" x="456" y="342">提出约束和替代方案</text>
+    <rect class="card" x="610" y="228" width="267" height="145" rx="14"/>
+    <text class="step" x="743" y="270">QA 组长</text>
+    <text class="detail" x="743" y="310">用验收场景检验需求</text>
+    <text class="detail" x="743" y="342">核对功能与测试边界</text>
+    <rect class="card" x="897" y="228" width="267" height="145" rx="14"/>
+    <text class="step" x="1030" y="270">PM</text>
+    <text class="detail" x="1030" y="310">评估方向与投入产出</text>
+    <text class="detail" x="1030" y="342">裁决分歧，明确范围</text>
+  </g>
+
+  <text class="phase" x="36" y="424">03　定稿确认</text>
+  <text class="detail" x="246" y="424">重大决策由 PM 提请用户确认。产品按决定修订 PRD，再由产品、开发和 QA 确认同一版。</text>
+  <rect x="36" y="454" width="1128" height="62" rx="12" fill="#dff2ed"/>
+  <text x="600" y="493" text-anchor="middle" class="phase">需求范围与边界达成一致后，开发制定技术方案并拆单，QA 制定测试计划。</text>
+
+  <text class="phase" x="36" y="566">04　执行与验收</text>
+  <text class="detail" x="246" y="566">产品全程澄清需求。若边界发生变化，产品修订 PRD 并重新组织评审与确认。</text>
+  <g transform="translate(0 482)">
   <g class="lines" stroke="#267c74">
     <path d="M236 170H263m-9-7 9 7-9 7M468 170H495m-9-7 9 7-9 7M700 170H727m-9-7 9 7-9 7M932 170H959m-9-7 9 7-9 7"/>
   </g>
   <g text-anchor="middle">
     <rect class="card" x="36" y="117" width="200" height="106" rx="14"/>
-    <text class="step" x="136" y="160">需求确认</text>
-    <text class="detail" x="136" y="196">PM 明确验收标准</text>
+    <text class="step" x="136" y="160">开发实现</text>
+    <text class="detail" x="136" y="196">执行工单并自测</text>
     <rect class="card" x="268" y="117" width="200" height="106" rx="14"/>
-    <text class="step" x="368" y="160">开发提测</text>
-    <text class="detail" x="368" y="196">拆单、实现与集成</text>
+    <text class="step" x="368" y="160">集成提测</text>
+    <text class="detail" x="368" y="196">提供可测版本</text>
     <rect x="500" y="117" width="200" height="106" rx="14" fill="#075c59"/>
     <text class="step white" x="600" y="160">独立测试</text>
     <text class="detail white" x="600" y="196">QA 验证候选版本</text>
     <rect class="card" x="732" y="117" width="200" height="106" rx="14"/>
-    <text class="step" x="832" y="160">产品验收</text>
-    <text class="detail" x="832" y="196">PM 核对交付范围</text>
+    <text class="step" x="832" y="160">产品核验</text>
+    <text class="detail" x="832" y="196">对照 PRD 验收</text>
     <rect class="card" x="964" y="117" width="200" height="106" rx="14"/>
-    <text class="step" x="1064" y="160">获准后发布</text>
-    <text class="detail" x="1064" y="196">逐项核验实际结果</text>
+    <text class="step" x="1064" y="160">PM 放行</text>
+    <text class="detail" x="1064" y="196">发布人按授权交付</text>
   </g>
 
   <g class="lines" stroke="#cd661f">
@@ -61,4 +96,5 @@
   </g>
   <path class="lines" stroke="#267c74" d="M818 578H1104Q1120 578 1120 562V278Q1120 262 1104 262H678Q662 262 662 246V229m-8 10 8-10 8 10"/>
   <text class="detail" x="888" y="252" text-anchor="middle" style="font-weight:600;fill:#075c59">原 QA 复测缺陷与关联流程</text>
+  </g>
 </svg>

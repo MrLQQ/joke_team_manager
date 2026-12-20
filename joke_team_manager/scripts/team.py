@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 
+import prd
 import quality
 import work
 from store import (
@@ -34,6 +35,7 @@ MANAGE = {
 }
 WORK = {
     "iteration",
+    "rebind",
     "task",
     "bug",
     "pair",
@@ -52,10 +54,18 @@ WORK = {
     "receive",
     "withdraw",
 }
-ACTIONS = sorted(MANAGE | WORK | READS | quality.ACTIONS)
+ACTIONS = sorted(MANAGE | WORK | READS | quality.ACTIONS | prd.ACTIONS)
 
 
 def summary(db, d):
+    modern = db.execute("PRAGMA user_version").fetchone()[0] == 2
+    iterations = (
+        "SELECT i.*,p.stage AS prd_stage,p.revision AS prd_revision "
+        "FROM iterations i LEFT JOIN prds p ON i.id=p.iteration "
+        "ORDER BY i.rowid DESC LIMIT 10"
+        if modern
+        else "SELECT *, 'legacy' AS prd_stage FROM iterations ORDER BY rowid DESC LIMIT 10"
+    )
     cols = (
         "id,iteration,kind,scope,status,assignee,priority,first_at,updated,"
         "primary_dev,backup,tester,candidate,version,"
@@ -63,6 +73,8 @@ def summary(db, d):
         "CASE WHEN status IN ('queued','retest','triage') THEN "
         "MAX(0,CAST(strftime('%s','now') AS INTEGER) - first_at / 1000000000) END AS waiting_seconds"
     )
+    if modern:
+        cols += ",prd_revision"
     filters, args = [], []
     for key in ("iteration", "assignee", "status", "kind", "priority"):
         if key in d:
@@ -84,7 +96,7 @@ def summary(db, d):
             d.get("offset", 0),
         ),
         "handover": records(db, "SELECT * FROM transfers ORDER BY task"),
-        "iterations": records(db, "SELECT * FROM iterations ORDER BY rowid DESC LIMIT 10"),
+        "iterations": records(db, iterations),
         "candidates": records(
             db, "SELECT id,iteration,created_at FROM quality_candidates ORDER BY seq DESC LIMIT 10"
         ),
@@ -174,7 +186,8 @@ def read(db, action, d):
         lines.extend(
             [
                 "",
-                "开发先找开发组长，测试疑问找 QA 负责人，产品取舍交 PM。",
+                "产品负责需求口径和 PRD，PM 决定方向和投入，重大未决事项由 PM 请用户裁决。",
+                "四方评审后由产品回写，产研测确认同一版 PRD 后才拆单、制定技术方案与测试计划。",
                 "缺陷按修复目标迭代和工单匹配主备。发布操作逐项核对实际授权。",
             ]
         )
@@ -187,24 +200,46 @@ def execute(state, action, data):
     need(action in ACTIONS and isinstance(data, dict), "未知操作或非 JSON 对象")
     db = connect(state, action, quality.SCHEMA)
     try:
-        if action in quality.ACTIONS:
+        if action in prd.ACTIONS:
+            result = prd.run(db, action, data)
+        elif action in quality.ACTIONS:
             if action == "candidate":
-                work.iteration(db, ident(data, "iteration"))
+                revision = prd.baseline(db, ident(data, "iteration"))
+                need(data.get("prd_revision", revision) == revision, "请核对候选对应的定稿版本")
+                data = dict(data, prd_revision=revision)
+            elif action != "quality":
+                current = quality.run(db, "quality", data)
+                need(
+                    current.get("prd_revision") == prd.baseline(db, current["iteration"]),
+                    "候选仍绑定旧 PRD，请重新提测",
+                )
             result = quality.run(db, action, data)
+            if action == "quality":
+                spec = prd.snapshot(db, result["iteration"])
+                result["prd_stage"] = spec["stage"]
+                if (
+                    spec["stage"] not in ("ready", "legacy")
+                    or spec["revision"] != result["prd_revision"]
+                ):
+                    result["current"] = False
         elif action in READS:
             result = read(db, action, data)
         elif action in MANAGE:
+            if action in ("role", "rotate", "member-state"):
+                prd.guard_change(db, action, data)
             result = manage(db, action, data)
         else:
             result = work.run(db, action, data)
         if action not in READS:
             actor = data["id"] if action == "init" else ident(data, "actor")
             ref = data.get("candidate") if action in quality.ACTIONS else data.get("id")
+            if action in prd.ACTIONS:
+                ref = data["iteration"]
             if action == "bug" and "duplicate_of" in result:
                 ref = result["duplicate_of"]
-            if action in ("claim", "checkpoint") and result["current"]:
-                ref = result["current"]["id"]
-                if result["acquired"] and result["previous"]:
+            if action in ("claim", "checkpoint"):
+                ref = result["current"]["id"] if result["current"] else result["previous"]
+                if result["previous"] and (result["acquired"] or not result["current"]):
                     event(db, actor, "paused", result["previous"], data)
             if action in {"finish", "block", "retest"} and result["next"]:
                 event(db, actor, "auto-claim", result["next"]["id"], {"after": ref})

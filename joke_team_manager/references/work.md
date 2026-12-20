@@ -18,17 +18,22 @@ python3 joke_team_manager/scripts/team.py --state "$STATE" history '{"id":"D1","
 
 ## 开始迭代
 
-以下演练沿用建队示例中的 pm、lead、a、b、qa、rel。只有一位开发时，可用 lead 代替 a，省略 backup 和额外开发成员。最前面的只读查询中，show 和 history 要等 D1 创建后再执行。
+以下演练沿用建队示例中的 pm、product、lead、a、b、qa、rel。只有一位开发时，可用 lead 代替 a，省略 backup 和额外开发成员。最前面的只读查询中，show 和 history 要等 D1 创建后再执行。
 
-用户已启动任务后，PM 明确目标和验收条件。保留原有确认点。技术和 QA 分别安排任务，给出文件边界、工作树、依赖、期望回执及停止条件。计划调整时保留历史，变更交付范围须取得相应决定并建立可追溯的新工作项和验收依据。
+用户已启动任务后，PM 登记调研目标和暂定验收条件。保留原有确认点。
 
 ```sh
 python3 joke_team_manager/scripts/team.py --state "$STATE" iteration '{"actor":"pm","id":"v1","goal":"CSV 预览","criteria":"最多 20 行数据"}'
-python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"lead","id":"D1","iteration":"v1","kind":"dev","scope":"读取本地 CSV","criteria":"表头不计入行数","assignee":"a","backup":"b","priority":1}'
-python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"pm","id":"Q1","iteration":"v1","kind":"qa","scope":"实测预览边界","criteria":"覆盖 19、20、21 行","assignee":"qa","depends":["D1"]}'
 ```
 
-- kind 可用 dev、qa、product、release、plan，缺陷单用 bug。计划类单交给 PM、组长或 QA 负责人。产品可由 PM 兼任。组长拆子单，必要时记录额外的 parent、paths、baseline 等上下文，这些字段保存在创建详情。只有已通过的前置任务才解除 depends，取消前置单不会自动放开下游。
+先执行 [调研与 PRD 评审示例](prd.md)，等 `prd` 返回 `ready`。定稿的目标和验收条件会同步至迭代。之后开发组长制定技术方案、分配任务，QA 负责人安排测试计划与用例，注明边界、依赖、交付证据和停止条件。
+
+```sh
+python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"lead","id":"D1","iteration":"v1","kind":"dev","scope":"读取本地 CSV","criteria":"表头不计入行数","assignee":"a","backup":"b","priority":1}'
+python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"qa","id":"Q1","iteration":"v1","kind":"qa","scope":"实测预览边界","criteria":"覆盖 19、20、21 行","assignee":"qa","depends":["D1"]}'
+```
+
+- 新迭代定稿确认前只开放 product（独立产品调研与需求工作）、research（PM 交叉调研）。确认后开放 dev、qa、release、plan，缺陷单用 bug。计划类单交给 PM、组长或 QA 负责人。组长拆子单，必要时记录额外的 parent、paths、baseline 等上下文，这些字段保存在创建详情。只有已通过的前置任务才解除 depends，取消前置单不会自动放开下游。
 - 优先级 P0 紧急风险、P1 交付阻断、P2 常规、P3 可延期。priority 用数字 0 至 3，默认 2。相同优先级按首次入队时间和编号领取。PM 在授权内用 `priority` 调整，字段 actor、id、priority、note。必要时通过 `cancel` 提供 actor、id、note，先确认停止点和所有下游影响。
 - 开发任务默认 assignee 是本轮主开发。临时改变处理人用交接，不覆盖模块分工。调整在途任务的主备用 `pair`，传 actor、id、primary 以及可选 backup（省略即取消备份）。已结单的主备历史保留，跨版本修复以目标版本的新任务为准。
 
@@ -49,7 +54,7 @@ python3 joke_team_manager/scripts/team.py --state "$STATE" finish '{"actor":"a",
 
 ## 缺陷与复测
 
-任一 QA 查重后在用户许可范围内登记缺陷。若是环境问题先找 QA 组长。需求有争议时交 PM，产品可提供判断依据。来源工单 source 用于追踪历史，target 指修复目标迭代的开发单。没有可靠归属就省略 target，不能按标题、最近提交人或模块名猜测。
+任一 QA 查重后在用户许可范围内登记缺陷。环境问题先找 QA 组长。业务预期问产品，实现限制问开发组长。范围变化或争议未决交 PM。来源工单 source 用于追踪历史，target 指修复目标迭代、当前 PRD 的开发单。没有可靠归属就省略 target，不能按标题、最近提交人或模块名猜测。
 
 ```sh
 python3 joke_team_manager/scripts/team.py --state "$STATE" bug '{"actor":"qa","id":"F1","iteration":"v1","source":"D1","target":"D1","found_in":"C1","scope":"预览少一行","criteria":"20 行","observed":"19 行","steps":"预览 21 行 CSV","priority":1,"severity":"影响验收","fingerprint":"csv-header-count","evidence":"用例记录 01"}'

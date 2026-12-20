@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID
 
+from prd_fixtures import align
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "joke_team_manager" / "scripts"))
 from team import execute  # noqa: E402
 
@@ -25,6 +27,8 @@ class LocalTeam(unittest.TestCase):
         ):
             self.do("member", "pm", id=person, role=role, thread=str(UUID(int=i)))
         self.do("iteration", "pm", id="v1", goal="CSV", criteria="20 lines")
+        self.do("member", "pm", id="product", role="product", thread=str(UUID(int=8)))
+        align(self.do)
 
     def do(self, action, actor=None, **args):
         if actor:
@@ -77,7 +81,7 @@ class LocalTeam(unittest.TestCase):
 
     def test_project_and_thread_identity(self):
         self.do("init", project="sample", id="pm", thread=str(UUID(int=1)))
-        self.assertEqual(len(self.do("roster")["members"]), 6)
+        self.assertEqual(len(self.do("roster")["members"]), 7)
         with self.assertRaises(ValueError):
             self.do("init", project="other", id="pm", thread=str(UUID(int=1)))
         with self.assertRaises(ValueError):
@@ -193,6 +197,7 @@ class LocalTeam(unittest.TestCase):
         self.do("claim", "a")
         self.do("finish", "a", id="D", evidence="ok")
         self.do("iteration", "pm", id="v2", goal="new", criteria="preview")
+        align(self.do, "v2")
         with self.assertRaises(ValueError):
             self.bug(target="D", iteration="v2")
         self.do("role", "pm", id="a", role="qa")
@@ -243,6 +248,30 @@ class LocalTeam(unittest.TestCase):
         self.assertEqual(self.do("show", id="F")["status"], "done")
         with self.assertRaises(ValueError):
             self.bug("recurrence")
+
+    def test_revision_change_during_retest_requires_fresh_build(self):
+        self.dev()
+        self.do("claim", "a")
+        self.do("finish", "a", id="D", evidence="first version")
+        self.candidate("C1", "build-1")
+        self.bug(target="D")
+        self.do("claim", "a")
+        self.do("finish", "a", id="F", evidence="fix")
+        self.candidate("C2", "build-2")
+        self.do("integrate", "lead", id="F", candidate="C2")
+        align(self.do, draft="D2", final="R2", previous="R1")
+        with self.assertRaisesRegex(ValueError, "旧版开发单"):
+            self.bug("F2", target="D", fingerprint="different")
+        with self.assertRaisesRegex(ValueError, "旧版缺陷"):
+            self.bug("duplicate", target="D")
+        self.do("rebind", "lead", id="F", prd_revision="R2", criteria="read 20", note="reviewed")
+        with self.assertRaisesRegex(ValueError, "先集成"):
+            self.do("resume", "qa", id="F", note="C2 is stale")
+        with self.assertRaisesRegex(ValueError, "当前 PRD"):
+            self.do("integrate", "lead", id="F", candidate="C2")
+        self.candidate("C3", "build-3")
+        self.do("integrate", "lead", id="F", candidate="C3")
+        self.assertEqual(self.do("claim", "qa")["current"]["candidate"], "C3")
 
     def test_qa_cannot_leave_before_retest_owner_changes(self):
         self.dev()

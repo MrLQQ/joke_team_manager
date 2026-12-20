@@ -19,6 +19,7 @@ ROLES = {
 DEV = {"dev", "dev_lead"}
 QA = {"qa", "qa_lead"}
 READS = {
+    "prd",
     "status",
     "roster",
     "show",
@@ -68,6 +69,40 @@ CREATE VIEW ready AS
                 WHERE d.task=t.id AND x.status!='done');
 PRAGMA user_version=1;
 """
+
+# Upgrade once inside the caller's first write transaction. Never infer an
+# exemption from absent records. Only already-existing iterations are legacy.
+PRD_SCHEMA = """
+CREATE TABLE prds(
+ iteration TEXT PRIMARY KEY REFERENCES iterations(id),
+ stage TEXT NOT NULL, revision TEXT, details TEXT NOT NULL
+);
+INSERT INTO prds SELECT id,'legacy',NULL,'{}' FROM iterations;
+ALTER TABLE tasks ADD COLUMN prd_revision TEXT;
+DROP VIEW ready;
+CREATE VIEW ready AS
+ SELECT t.* FROM tasks t JOIN members m ON t.assignee=m.id
+ JOIN prds p ON p.iteration=t.iteration
+ WHERE m.status='active' AND t.status IN ('queued','retest')
+ AND (t.kind IN ('product','research') OR p.stage='legacy'
+      OR (p.stage='ready' AND p.revision=t.prd_revision))
+ AND NOT EXISTS(SELECT 1 FROM transfers h WHERE h.task=t.id)
+ AND NOT EXISTS(SELECT 1 FROM deps d JOIN tasks x ON d.requires=x.id
+                WHERE d.task=t.id AND x.status!='done');
+PRAGMA user_version=2;
+"""
+
+
+def execute_schema(db, sql):
+    # executescript would commit before the migration finishes.
+    stmt = ""
+    for line in sql.splitlines(keepends=True):
+        stmt += line
+        if sqlite3.complete_statement(stmt):
+            db.execute(stmt)
+            stmt = ""
+    if stmt.strip():
+        db.execute(stmt)
 
 
 def need(ok, message):
@@ -141,17 +176,13 @@ def connect(directory, action, extra_schema):
                     not row(db, "SELECT 1 FROM sqlite_master LIMIT 1"),
                     "目标含有其他数据库表，请选择专用目录",
                 )
-                sql = ""
-                for line in (SCHEMA + "\n" + extra_schema).splitlines(keepends=True):
-                    sql += line
-                    if sqlite3.complete_statement(sql):
-                        db.execute(sql)
-                        sql = ""
-                if sql.strip():
-                    db.execute(sql)
+                execute_schema(db, SCHEMA + "\n" + extra_schema)
         else:
             db.execute("BEGIN" if action in READS else "BEGIN IMMEDIATE")
-        need(db.execute("PRAGMA user_version").fetchone()[0] == 1, "不支持的数据库版本")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        need(version in (1, 2), "不支持的数据库版本")
+        if version == 1 and action not in READS:
+            execute_schema(db, PRD_SCHEMA)
         return db
     except Exception:
         db.close()
