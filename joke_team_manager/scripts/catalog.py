@@ -2,7 +2,8 @@
 
 import re
 
-EFFORTS = ("low", "medium", "high", "xhigh")
+# Capabilities only. The selection policy handles the cost and team checks.
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 _GUIDE_EFFORTS = {
     "低": "low",
     "中": "medium",
@@ -12,6 +13,8 @@ _GUIDE_EFFORTS = {
     "Medium": "medium",
     "High": "high",
     "Extra high": "xhigh",
+    "Max": "max",
+    "Ultra": "ultra",
 }
 _HEADERS = (
     ("您正在处理哪类任务？", "获得更多使用次数", "兼顾用量和质量", "更高的输出质量"),
@@ -76,7 +79,7 @@ def load_models(raw):
         if efforts:
             models[name] = efforts
     if not models:
-        raise ValueError("未找到可见且支持常规推理档位的模型")
+        raise ValueError("未找到可见且支持已识别推理档位的模型")
     return models
 
 

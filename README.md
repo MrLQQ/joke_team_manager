@@ -22,6 +22,8 @@ python3 -B examples/demo.py
 
 也可运行 `python3 -B examples/model_demo.py` 单独体验[按任务选择模型与推理强度](joke_team_manager/references/models.md)。同一位产品先连续处理两张小修改工单，遇到相互冲突的需求时提高推理强度，随后在批量校对时降档。离线演示不会调用真实模型。
 
+运行 `python3 -B examples/advanced_demo.py` 可模拟比较整张工单的预计完成成本。单个难题可评估 Max，多项独立工作先核对正式成员的分工和负载，只有现有团队无法覆盖且并行收益显著时才考虑 Ultra。演示中的估算不代表实际用量或节省比例。
+
 ## 如何在 Codex 里使用
 
 将仓库的 [joke_team_manager](joke_team_manager/) 子目录单独放入**试验项目**的 `.agents/skills/`。保留目录内的脚本、模板和说明。详细安装、首次盘点、升级与移除参阅[使用指南](docs/usage.md)。正式项目接入前先用空白项目试验。
@@ -42,7 +44,7 @@ python3 -B examples/demo.py
 | 每个缺陷都得先问 PM | QA 直接找本轮主开发。主开发被高优先级任务占用时找备开发。归属不清或两人都忙时找组长 |
 | 新成员需要读完整聊天记录 | PM 建队时建立项目级 LANDING.md。团队随迭代补充运行方式、设计约束、测试样例和已知问题 |
 | 不确定谁会领取下一项工作 | SQLite 按优先级和首次入队时间安排。通常完成即领下一单，需换档时可留待下一轮唤醒 |
-| 小改动也一直用最高档 | 参考[官方选型指南](https://learn.chatgpt.com/zh-Hans/docs/model-selection)和当前可用模型，每单、每阶段选择能满足验收标准的低消耗组合 |
+| 小改动也一直用最高档 | 参考[官方选型指南](https://learn.chatgpt.com/zh-Hans/docs/model-selection)和当前可用模型，每单、每阶段重评。把重试、返工和复核都计入成本，避免沿用上一单的高档设置 |
 | 多个会话反复响铃 | 可选的本机 Hook 只对名单内非 PM 会话提供普通完成静音提示。安装技能不会自动修改系统通知 |
 | 测试通过却不确定是否已上线 | 候选、QA 签署、产品核验、PM 最终验收、发布动作和远端证据分开记录 |
 

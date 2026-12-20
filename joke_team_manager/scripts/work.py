@@ -224,15 +224,26 @@ def current(db, who):
 
 
 def matches(db, task, expected):
-    return (
-        task
-        and task["id"] == ident(expected, "expected_id")
-        and task["version"] == expected.get("expected_version")
-        and (
-            "expected_plan" not in expected
-            or selection.plan_version(db, task["id"]) == expected["expected_plan"]
-        )
-    )
+    if (
+        not task
+        or task["id"] != ident(expected, "expected_id")
+        or task["version"] != expected.get("expected_version")
+    ):
+        return False
+    if (
+        "expected_plan" in expected
+        and selection.plan_version(db, task["id"]) != expected["expected_plan"]
+    ):
+        return False
+    # Older ordinary dispatches need no effort field. An assessed cost comparison
+    # requires the complete preflight, including when it chose the regular option.
+    profile = selection.assessment(db, task)
+    if not profile or not profile.get("costs"):
+        return "expected_thinking" not in expected
+    if "expected_thinking" not in expected or "expected_plan" not in expected:
+        return False
+    current = selection.recommend(selection.policy(db), profile, db, task)
+    return current["tool_args"].get("thinking") == expected["expected_thinking"]
 
 
 def take(db, who, action, d):
@@ -240,9 +251,14 @@ def take(db, who, action, d):
     m = member(db, who, active=False)
     running = current(db, who)
     guarded = action == "claim" and any(
-        k in d for k in ("expected_id", "expected_version", "expected_plan")
+        k in d for k in ("expected_id", "expected_version", "expected_plan", "expected_thinking")
     )
     if guarded:
+        if "expected_thinking" in d:
+            need(
+                type(d.get("expected_plan")) is int and field(d, "expected_thinking"),
+                "请传递预检返回的完整选型信息",
+            )
         need(
             "expected_id" in d
             and type(d.get("expected_version")) is int
@@ -267,26 +283,26 @@ def take(db, who, action, d):
             or next_task["priority"] >= running["priority"]
             or next_task["priority"] > 1
         ):
-            # An explicit phase change can also warrant a new turn. Only yield
-            # if this exact task will still head the queue after being paused.
-            if d.get("replan") is True and (
-                not next_task
-                or tuple(running[k] for k in ("priority", "first_at", "id"))
-                < tuple(next_task[k] for k in ("priority", "first_at", "id"))
-            ):
-                need(
-                    d.get("id") == running["id"] and d.get("version") == running["version"],
-                    "阶段变更请核对当前工单和版本",
-                )
-                change = selection.switch(db, dict(running), d.get("session"))
-                if change:
-                    paused = update(
-                        db, running, status="retest" if running["tester"] == who else "queued"
-                    )
-                    change["version"] = paused["version"]
-                    return None, change
-            return dict(running), None
-        update(db, running, status="retest" if running["tester"] == who else "queued")
+            # Team coverage can change during a turn without an explicit replan.
+            stays_first = not next_task or tuple(
+                running[k] for k in ("priority", "first_at", "id")
+            ) < tuple(next_task[k] for k in ("priority", "first_at", "id"))
+            replan = d.get("replan") is True
+            if not ((replan and stays_first) or selection.premium_session(d.get("session"))):
+                return dict(running), None
+            need(
+                all(d.get(k) == running[k] for k in ("id", "version") if replan or k in d),
+                "阶段变更请核对当前工单和版本",
+            )
+            change = selection.switch(db, dict(running), d.get("session"))
+            if not change:
+                return dict(running), None
+            paused = update(db, running, status="retest" if running["tester"] == who else "queued")
+            if stays_first:
+                change["version"] = paused["version"]
+                return None, change
+        else:
+            update(db, running, status="retest" if running["tester"] == who else "queued")
     if not next_task:
         return None, None
     if action != "claim":

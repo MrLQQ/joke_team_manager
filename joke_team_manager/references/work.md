@@ -39,7 +39,9 @@ python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"qa","
 
 ## 成员工作循环
 
-启用[动态选型](models.md)后，由派单方在建单时一并提供 `profile`。换人、重新关联 PRD、集成复测或风险变化时按当前工作重评。下一轮由发起人核实队首，传递预检返回的完整 `claim` 字段，接收人带上这些字段领取。不按过期消息领取别的工单。
+启用[动态选型](models.md)后，由派单方在建单时一并提供 `profile`。换人、重新关联 PRD、集成复测或风险变化时按当前工作重评。下一轮由发起人核实队首，传递预检返回的完整 `claim` 字段，接收人带上这些字段领取。分工变化导致选型失效时重新预检。不按过期消息领取别的工单。
+
+Max 或 Ultra 轮次在 `checkpoint`、`finish`、`block`、`retest` 中提供实际 `session`，即使无人等待接续。并行开始前、正式分工变化时和汇总前复核范围，先收回重叠工作再继续。若 `switch.deferred` 为真，保留现场和待领取工单，报告需要复核的条件。禁止直接用高档继续领单或擅自唤醒。
 
 ```sh
 python3 joke_team_manager/scripts/team.py --state "$STATE" claim '{"actor":"a"}'

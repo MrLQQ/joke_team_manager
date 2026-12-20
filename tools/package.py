@@ -26,6 +26,7 @@ FILES = (
     "scripts/store.py",
     "scripts/prd.py",
     "scripts/catalog.py",
+    "scripts/advanced.py",
     "scripts/selection.py",
     "scripts/work.py",
     "scripts/quality.py",

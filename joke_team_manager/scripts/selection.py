@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
+import advanced
 import catalog
 from store import event, field, ident, member, need, row
 
@@ -88,7 +89,8 @@ def goal(profile, tasks):
     level = field(profile, "level")
     need(activity in tasks and level in LEVELS, "未知任务场景或难度")
     keys = {"activity", "level", "goal", "conflict", "high_risk", "verified", "failures", "batch"}
-    need(profile.keys() <= keys, "含未知的选型字段")
+    need(profile.keys() <= keys | advanced.FIELDS, "含未知的选型字段")
+    advanced.validate(profile)
     for flag in ("conflict", "high_risk", "verified", "batch"):
         need(type(profile.get(flag, False)) is bool, f"{flag} 应为布尔值")
     failures = profile.get("failures", 0)
@@ -106,7 +108,7 @@ def goal(profile, tasks):
     return activity, level, index, reasons
 
 
-def recommend(config, profile):
+def recommend(config, profile, db=None, task=None):
     activity, level, index, reasons = goal(profile, config["tasks"])
     choices = config["tasks"][activity]
     target = choices[index]
@@ -122,8 +124,11 @@ def recommend(config, profile):
     if health["guide_due"] or health["catalog_due"]:
         result["reasons"].append("请刷新指南或模型目录，当前仅供参考")
         return result
-    # Only consider explicitly documented pairs, never silently lower the quality goal.
+    # Even if a future guide lists Max or Ultra, ordinary fallback must not
+    # bypass the cost, availability and delegation checks.
     for model, effort in choices[index : index + 2]:
+        if effort in advanced.MODES:
+            continue
         if effort == "xhigh" and target[1] != "xhigh":
             continue
         if effort in config["models"].get(model, ()):
@@ -131,6 +136,7 @@ def recommend(config, profile):
             if [model, effort] != list(target):
                 result["reasons"].append("首选不可用，采用同场景下一档可用组合")
             break
+    advanced.consider(result, config["models"], choices[2][0], profile, db, task, assessment)
     if not result["tool_args"]:
         result["reasons"].append("没有满足目标的可用组合，请复核目录或拆小任务")
     return result
@@ -179,6 +185,7 @@ def plan_version(db, key):
 def plan(db, config, data):
     result = {}
     profile = data.get("profile")
+    task = None
     if "id" in data:
         task = row(db, "SELECT * FROM tasks WHERE id=?", ident(data))
         need(task, "工单不存在")
@@ -222,7 +229,12 @@ def plan(db, config, data):
     if profile is None:
         need(result, "请指定工单或本次工作的 profile")
         return dict(result, tool_args={}, reasons=["该版本尚未评估，请按实际工作重评"])
-    result.update(recommend(config, profile))
+    result.update(recommend(config, profile, db, task))
+    if "claim" in result and profile.get("costs"):
+        if result["tool_args"]:
+            result["claim"]["expected_thinking"] = result["tool_args"]["thinking"]
+        else:
+            del result["claim"]
     return result
 
 
@@ -263,6 +275,7 @@ def run(db, action, data):
         result["catalog_changed"] = True
         if action != "model-status":
             result["tool_args"] = {}
+            result.pop("claim", None)
             result["reasons"].append("目标模型目录有变，请 PM 刷新选型依据")
     return result
 
@@ -285,18 +298,38 @@ def waiting(db, who, session):
     )
 
 
+def premium_session(session):
+    return isinstance(session, dict) and session.get("thinking") in advanced.MODES
+
+
 def switch(db, task, session):
-    """Yield only at an actual work boundary with a live, authorized coordinator."""
-    if not waiting(db, task["assignee"], session):
+    """At a safe boundary, defer an unsuitable premium session even without a route."""
+    premium = premium_session(session)
+    can_switch = waiting(db, task["assignee"], session)
+    if not premium and not can_switch:
         return None
     profile = assessment(db, task)
-    if not profile:
-        return None
-    result = recommend(policy(db), profile)
+    result = recommend(policy(db), profile, db, task) if profile else {"tool_args": {}}
     args = result["tool_args"]
-    if not args or all(session[k] == v for k, v in args.items()):
+    if args and all(session.get(k) == v for k, v in args.items()):
         return None
-    if result["level"] == "simple" and result["goal"] == "economy" and not profile.get("batch"):
+    if premium and (not args or not can_switch):
+        return {
+            "id": task["id"],
+            "version": task["version"],
+            "recipient": task["assignee"],
+            "deferred": True,
+            "tool_args": {},
+            "reasons": [*result.get("reasons", []), "暂停沿用高档，等待复核选型与接续权限"],
+        }
+    if not args:
+        return None
+    if (
+        not premium
+        and result["level"] == "simple"
+        and result["goal"] == "economy"
+        and not profile.get("batch")
+    ):
         return None
     return dict(
         result,

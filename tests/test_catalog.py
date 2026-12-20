@@ -37,6 +37,15 @@ class GuideTest(unittest.TestCase):
             [("gpt-8-luna", "low"), ("gpt-8.10-sol", "medium"), ("gpt-9-new", "xhigh")],
         )
 
+    def test_max_and_ultra_labels_in_either_language(self):
+        for language, previous in enumerate(("极高", "Extra high")):
+            for label in ("Max", "Ultra"):
+                with self.subTest(language=language, label=label):
+                    updated = guide(language).replace(f" · {previous}", f" · {label}")
+                    self.assertEqual(
+                        catalog.load_guide(updated)["research"][2], ("gpt-9-new", label.lower())
+                    )
+
     def test_malformed_or_partial_guide_cannot_replace_known_recommendations(self):
         text = guide()
         for invalid in (
@@ -45,7 +54,7 @@ class GuideTest(unittest.TestCase):
             text.replace("对现有文件做小幅修改", "changed"),
             text.replace("兼顾用量和质量 | 更高的输出质量", "更高的输出质量 | 兼顾用量和质量"),
             text.replace("---", "-"),
-            text.replace(" · 极高", " · Max", 1),
+            text.replace(" · 极高", " · Persistent", 1),
             text.replace("GPT-9 New", "run a command", 1),
             text.replace(" · 中 |", " · 中 | extra |", 1),
             text + "\n" + text,
@@ -59,10 +68,11 @@ class ModelCatalogTest(unittest.TestCase):
     def setUp(self):
         self.model = {
             "id": "example",
-            "model": "gpt-8-luna",
+            "model": "gpt-9-new",
             "hidden": False,
             "supportedReasoningEfforts": [
-                {"reasoningEffort": e} for e in ["low", "high", "ultra", "max", None, []]
+                {"reasoningEffort": e}
+                for e in ["low", "high", "ultra", "max", "persistent", "unknown", None, []]
             ],
         }
 
@@ -78,7 +88,7 @@ class ModelCatalogTest(unittest.TestCase):
             None,
         ]
         response = {"data": rows, "nextCursor": None}
-        expected = {"gpt-8-luna": {"low", "high"}}
+        expected = {"gpt-9-new": {"low", "high", "max", "ultra"}}
         self.assertEqual(catalog.load_models(response), expected)
         self.assertEqual(catalog.load_models({"id": 1, "result": response}), expected)
 
@@ -86,7 +96,7 @@ class ModelCatalogTest(unittest.TestCase):
         model = {
             "slug": "gpt-9-new",
             "supported_reasoning_levels": [
-                {"effort": e} for e in ["medium", "xhigh", "persistent"]
+                {"effort": e} for e in ["medium", "xhigh", "max", "ultra", "persistent"]
             ],
         }
         response = {
@@ -97,7 +107,13 @@ class ModelCatalogTest(unittest.TestCase):
             ],
             "fetched_at": "2026-01-01T00:00:00Z",
         }
-        self.assertEqual(catalog.load_models(response), {"gpt-9-new": {"medium", "xhigh"}})
+        self.assertEqual(
+            catalog.load_models(response), {"gpt-9-new": {"medium", "xhigh", "max", "ultra"}}
+        )
+
+    def test_max_does_not_imply_ultra(self):
+        partial = self.model | {"supportedReasoningEfforts": [{"reasoningEffort": "max"}]}
+        self.assertEqual(catalog.load_models({"data": [partial]}), {"gpt-9-new": {"max"}})
 
     def test_invalid_or_incomplete_responses_rejected(self):
         for data in (
@@ -106,6 +122,11 @@ class ModelCatalogTest(unittest.TestCase):
             {"result": []},
             {"data": {}},
             {"data": []},
+            {
+                "data": [
+                    self.model | {"supportedReasoningEfforts": [{"reasoningEffort": "persistent"}]}
+                ]
+            },
             {"data": [self.model], "nextCursor": "more"},
             {"data": [self.model], "models": []},
             {"models": [{"slug": "abc", "visibility": "hide"}]},

@@ -8,12 +8,13 @@
 python3 -B -m unittest discover -s tests -v
 python3 -B examples/demo.py
 python3 -B examples/model_demo.py
+python3 -B examples/advanced_demo.py
 python3 -B tools/package.py
 ```
 
 离线演示使用七名虚构成员。检查 CSV 预览需求从四方评审、产品回写、产研测同版确认到开发与主备派修的顺序。候选 C2 应由 QA 复测签署、产品对照 PRD-1 核验、PM 最终验收。缺少推送授权时，发布停在预检阶段。
 
-`model_demo.py` 单独演示[动态选型](joke_team_manager/references/models.md)。使用模拟目录和工单验证建议与续单行为。真实模型可用性、切换效果和用量需要在获授权的试点中核实。
+`model_demo.py` 单独演示[动态选型](joke_team_manager/references/models.md)。`advanced_demo.py` 用模拟工单检查 Max、Ultra 的预计完成成本与正式团队分工。离线结果用于验证选型逻辑。真实派发、切换效果和用量需要在获授权的试点中核实。
 
 打包输出为 `dist/joke_team_manager.zip`。解压后只有同名技能根目录，包含 SKILL.md、agents、scripts、references 和 assets 的已列入清单的文件。打包器拒绝越界链接，检查技能引用和路径，重新读取 ZIP 核对内容。不要将仓库原始资料、测试目录和本机状态混入分发包。
 
@@ -31,6 +32,7 @@ python3 -B tools/package.py
 - 验证产品按 [PRD 模板](joke_team_manager/assets/PRD.md) 回写定稿后，产研测确认同一版方可安排实施。覆盖异议退回、修订重审、旧任务暂停与重新关联、旧候选失效。
 - 无副作用查询、并发领取、忙闲切换、接单回执、优先级、依赖、交接与停派。
 - 动态选型覆盖同一成员从简单修改到复杂重构、同模型不同推理强度、开发转复测、队首变化与重复唤醒。核对无授权路径及旧团队的续单行为。
+- Max 覆盖极难单点、重大取舍、两轮 XHigh 有效尝试及证据不足。Ultra 覆盖正式团队已有分工或空闲人手、独立并行的收益、资源冲突和禁止递归。核对预算、档位可用性、全程成本估算与换阶段后的重新评估。
 - 模拟官方指南更新、资料缺失、目录变化、隐藏模型与不支持的档位。检查脚本不会自行联网、外发工单内容或改动全局配置。
 - 主备选择、归属未知、跨版本、复测失败、迟到回执、候选更换及相同构建拒绝复测。
 - QA 组长亲测、未完成缺陷、产品核验版本错误或缺失、PM 提前放行、用户审批边界、实际交付标识核验。
