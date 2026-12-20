@@ -39,6 +39,8 @@ python3 joke_team_manager/scripts/team.py --state "$STATE" task '{"actor":"qa","
 
 ## 成员工作循环
 
+启用[动态选型](models.md)后，由派单方在建单时一并提供 `profile`。换人、重新关联 PRD、集成复测或风险变化时按当前工作重评。下一轮由发起人核实队首，传递预检返回的完整 `claim` 字段，接收人带上这些字段领取。不按过期消息领取别的工单。
+
 ```sh
 python3 joke_team_manager/scripts/team.py --state "$STATE" claim '{"actor":"a"}'
 python3 joke_team_manager/scripts/team.py --state "$STATE" checkpoint '{"actor":"a","note":"已保存改动，准备开始自测"}'
@@ -47,7 +49,7 @@ python3 joke_team_manager/scripts/team.py --state "$STATE" finish '{"actor":"a",
 
 1. 接受工作时 `claim` 原子领取一单。仅 acquired 为 true 时取得新任务。若返回原任务，先核对现场再续做，禁止重复执行同一张单。每项工作按验收点自测，确认是否需要更新 Landing。
 2. 在自测前、长耗时操作前等安全节点执行 `checkpoint`，写明进度。如果有更高优先级的 P0 或 P1，会保留原任务排队顺序并切换。以返回的 current 为准。写入或部署途中不可直接切换。
-3. `finish` 写证据，`block` 写 note 描述待决定的事项和恢复条件。两者都在同一次事务内尝试领取 next。只推进已启动并获必要授权的工单。回复清楚记录本轮结果。next 为空则结束本轮，禁止空转。
+3. `finish` 写证据，`block` 写 note 描述待决定的事项和恢复条件。两者都在同一次事务内尝试领取 next。只推进已启动并获必要授权的工单。若 `finish`、`block`、`retest` 或 `checkpoint` 返回 `switch`，在本会话向等待方交代接续信息并结束，保留队首待领取。其余 next 为空则正常结束，禁止空转。
 4. `resume` 使用 actor、id 和 note 记录解除阻塞的依据。高风险或长时间操作在原请求中附 `version` 为最近 show 的工单版本，过期写入将被拒绝。
 5. 用 `wakes` 查询待唤醒成员。仅发送方实际得到授权、目标仍需唤醒且没有已有相应回执时，由当前发起会话通过 Codex 发送。发送前重新核对。成功后若仍未接单，执行 `wake-sent`，传 actor、recipient、purpose、原始整数 token 和真实 receipt。sent 非空时先核对，禁止重复发送。若已接单，记录可能已自动清除。
 6. 一个任务指定一位发起方。发生超时或中断时，先核实数据库、原消息、代码和外部动作，再恢复。起初尚未完成授权时，沿用已有 PM 通道。数据库不触发消息，全部会话停止后只能在下一次执行活动中恢复。

@@ -8,6 +8,7 @@ import sys
 
 import prd
 import quality
+import selection
 import work
 from store import (
     READS,
@@ -43,6 +44,7 @@ WORK = {
     "claim",
     "checkpoint",
     "wake-sent",
+    "wake-return",
     "block",
     "resume",
     "finish",
@@ -54,7 +56,7 @@ WORK = {
     "receive",
     "withdraw",
 }
-ACTIONS = sorted(MANAGE | WORK | READS | quality.ACTIONS | prd.ACTIONS)
+ACTIONS = sorted(MANAGE | WORK | READS | quality.ACTIONS | prd.ACTIONS | selection.ACTIONS)
 
 
 def summary(db, d):
@@ -200,7 +202,9 @@ def execute(state, action, data):
     need(action in ACTIONS and isinstance(data, dict), "未知操作或非 JSON 对象")
     db = connect(state, action, quality.SCHEMA)
     try:
-        if action in prd.ACTIONS:
+        if action in selection.ACTIONS:
+            result = selection.run(db, action, data)
+        elif action in prd.ACTIONS:
             result = prd.run(db, action, data)
         elif action in quality.ACTIONS:
             if action == "candidate":
@@ -235,6 +239,8 @@ def execute(state, action, data):
             ref = data.get("candidate") if action in quality.ACTIONS else data.get("id")
             if action in prd.ACTIONS:
                 ref = data["iteration"]
+            if action in ("wake-sent", "wake-return"):
+                ref = data["recipient"] if action == "wake-sent" else actor
             if action == "bug" and "duplicate_of" in result:
                 ref = result["duplicate_of"]
             if action in ("claim", "checkpoint"):
@@ -243,7 +249,20 @@ def execute(state, action, data):
                     event(db, actor, "paused", result["previous"], data)
             if action in {"finish", "block", "retest"} and result["next"]:
                 event(db, actor, "auto-claim", result["next"]["id"], {"after": ref})
-            event(db, actor, action, ref, data)
+            if (
+                action in {"task", "bug", "dispatch", "integrate", "rebind", "resume", "receive"}
+                and "profile" in data
+                and "duplicate_of" not in result
+            ):
+                selection.record(db, actor, result, data["profile"])
+            if (
+                isinstance(result, dict)
+                and result.get("switch")
+                and action in {"finish", "block", "retest", "checkpoint"}
+            ):
+                event(db, actor, "model-switch", result["switch"]["id"], result["switch"])
+            if action != "model-assess":
+                event(db, actor, action, ref, result if action == "model-sync" else data)
             work.sync_wakes(db)
         db.commit()
         return result

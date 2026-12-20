@@ -19,6 +19,8 @@ ROLES = {
 DEV = {"dev", "dev_lead"}
 QA = {"qa", "qa_lead"}
 READS = {
+    "model-plan",
+    "model-status",
     "prd",
     "status",
     "roster",

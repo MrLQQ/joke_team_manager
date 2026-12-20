@@ -1,0 +1,71 @@
+{
+  "source": "https://learn.chatgpt.com/zh-Hans/docs/model-selection",
+  "checked": "2026-12-20",
+  "tasks": {
+    "edit": [
+      ["gpt-6-luna", "low"],
+      ["gpt-6-luna", "medium"],
+      ["gpt-6-luna", "high"]
+    ],
+    "draft": [
+      ["gpt-6.1-terra", "medium"],
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.2-sol", "high"]
+    ],
+    "deliver": [
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.2-sol", "high"],
+      ["gpt-6.3-astra", "high"]
+    ],
+    "complex": [
+      ["gpt-6.2-sol", "high"],
+      ["gpt-6.3-astra", "high"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "bug": [
+      ["gpt-6-luna", "low"],
+      ["gpt-6.1-terra", "low"],
+      ["gpt-6.2-sol", "low"]
+    ],
+    "debug": [
+      ["gpt-6.1-terra", "medium"],
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "feature": [
+      ["gpt-6.2-sol", "low"],
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "migrate": [
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.2-sol", "high"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "ui": [
+      ["gpt-6.3-astra", "medium"],
+      ["gpt-6.3-astra", "high"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "organize": [
+      ["gpt-6-luna", "medium"],
+      ["gpt-6.1-terra", "medium"],
+      ["gpt-6.1-terra", "high"]
+    ],
+    "research": [
+      ["gpt-6.2-sol", "medium"],
+      ["gpt-6.2-sol", "high"],
+      ["gpt-6.3-astra", "xhigh"]
+    ],
+    "controls": [
+      ["gpt-6.1-terra", "low"],
+      ["gpt-6.1-terra", "medium"],
+      ["gpt-6.2-sol", "high"]
+    ],
+    "gui": [
+      ["gpt-6.1-terra", "medium"],
+      ["gpt-6.1-terra", "high"],
+      ["gpt-6.2-sol", "high"]
+    ]
+  }
+}

@@ -4,6 +4,7 @@ import json
 import time
 
 import prd
+import selection
 from store import DEV, QA, field, ident, member, need, row
 
 ASSIGNEES = {
@@ -222,26 +223,77 @@ def current(db, who):
     return row(db, "SELECT * FROM tasks WHERE assignee=? AND status='running'", who)
 
 
-def take(db, who, checkpoint=False):
+def matches(db, task, expected):
+    return (
+        task
+        and task["id"] == ident(expected, "expected_id")
+        and task["version"] == expected.get("expected_version")
+        and (
+            "expected_plan" not in expected
+            or selection.plan_version(db, task["id"]) == expected["expected_plan"]
+        )
+    )
+
+
+def take(db, who, action, d):
+    """Return the running task or leave the next task ready for a new turn."""
     m = member(db, who, active=False)
     running = current(db, who)
-    if running and not checkpoint:
-        return dict(running)
+    guarded = action == "claim" and any(
+        k in d for k in ("expected_id", "expected_version", "expected_plan")
+    )
+    if guarded:
+        need(
+            "expected_id" in d
+            and type(d.get("expected_version")) is int
+            and ("expected_plan" not in d or type(d["expected_plan"]) is int),
+            "领取指定工单需要同时提供 expected_id 和整数 expected_version",
+        )
+        need(not running and m["status"] == "active", "成员状态已变化，请重新核对队列")
+    if running and action != "checkpoint":
+        return dict(running), None
     if m["status"] == "draining":
-        return dict(running) if running else None
+        return (dict(running) if running else None), None
     need(m["status"] == "active", "该成员不在本轮排班")
     next_task = row(db, f"SELECT * FROM ready WHERE assignee=? ORDER BY {ORDER} LIMIT 1", who)
+    if guarded:
+        need(
+            matches(db, next_task, d),
+            "队首、版本或选型已变化，请重新核对队列和模型选择",
+        )
     if running:
         if (
             not next_task
             or next_task["priority"] >= running["priority"]
             or next_task["priority"] > 1
         ):
-            return dict(running)
+            # An explicit phase change can also warrant a new turn. Only yield
+            # if this exact task will still head the queue after being paused.
+            if d.get("replan") is True and (
+                not next_task
+                or tuple(running[k] for k in ("priority", "first_at", "id"))
+                < tuple(next_task[k] for k in ("priority", "first_at", "id"))
+            ):
+                need(
+                    d.get("id") == running["id"] and d.get("version") == running["version"],
+                    "阶段变更请核对当前工单和版本",
+                )
+                change = selection.switch(db, dict(running), d.get("session"))
+                if change:
+                    paused = update(
+                        db, running, status="retest" if running["tester"] == who else "queued"
+                    )
+                    change["version"] = paused["version"]
+                    return None, change
+            return dict(running), None
         update(db, running, status="retest" if running["tester"] == who else "queued")
     if not next_task:
-        return None
-    return update(db, next_task, status="running")
+        return None, None
+    if action != "claim":
+        switch = selection.switch(db, dict(next_task), d.get("session"))
+        if switch:
+            return None, switch
+    return update(db, next_task, status="running"), None
 
 
 def transfer(db, action, d, who, t):
@@ -317,11 +369,12 @@ def run(db, action, d):
             ):
                 need(action == "checkpoint", "PRD 变化，请在安全点用 checkpoint 或 block 暂停")
                 update(db, before, status="blocked")
-        after = take(db, who, action == "checkpoint")
+        after, switch = take(db, who, action, d)
         return {
             "current": after,
             "acquired": bool(after and (not before or before["id"] != after["id"])),
             "previous": before["id"] if before else None,
+            **({"switch": switch} if switch else {}),
         }
     if action == "wake-sent":
         target = ident(d, "recipient")
@@ -342,6 +395,34 @@ def run(db, action, d):
         )
         need(cur.rowcount == 1, "唤醒已经变更或已发出，请先核实")
         return {"recorded": target}
+    if action == "wake-return":
+        # Only the receiver can acknowledge a delivered but obsolete dispatch.
+        # The successor wake is created by sync_wakes in the same transaction.
+        session = d.get("session")
+        need(selection.waiting(db, who, session), "请确认接续人和原通信方向")
+        field(d, "note")
+        receipt = row(db, "SELECT sent FROM wakes WHERE member=? AND token=?", who, d.get("token"))
+        need(receipt and receipt["sent"], "唤醒未发送或已变化")
+        last = row(
+            db,
+            "SELECT payload FROM events WHERE action='wake-sent' AND ref=? ORDER BY seq DESC LIMIT 1",
+            who,
+        )
+        sent = json.loads(last["payload"]) if last else {}
+        expected = sent.get("claim")
+        need(
+            sent.get("actor") == session["coordinator"]
+            and sent.get("purpose") == session["purpose"]
+            and sent.get("token") == d["token"]
+            and sent.get("receipt") == receipt["sent"]
+            and isinstance(expected, dict)
+            and type(expected.get("expected_version")) is int,
+            "没有对应的派单记录",
+        )
+        head = row(db, f"SELECT * FROM ready WHERE assignee=? ORDER BY {ORDER} LIMIT 1", who)
+        need(head and not matches(db, head, expected), "派单仍适用或无下一单，不重复唤醒")
+        db.execute("DELETE FROM wakes WHERE member=?", (who,))
+        return {"returned": expected["expected_id"], "pending": head["id"]}
     t = task(db, ident(d))
     need(t["status"] not in CLOSED, "任务已结束")
     if "version" in d:
@@ -461,4 +542,5 @@ def run(db, action, d):
             outcome = update(db, t, status="triage", assignee=owner)
     else:
         raise ValueError("未知操作")
-    return {"result": outcome, "next": take(db, who)}
+    after, switch = take(db, who, action, d)
+    return {"result": outcome, "next": after, **({"switch": switch} if switch else {})}
