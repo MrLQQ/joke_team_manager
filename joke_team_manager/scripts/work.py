@@ -1,0 +1,416 @@
+"""Work queue. Call within one BEGIN IMMEDIATE transaction."""
+
+import json
+import time
+
+from store import DEV, QA, field, ident, member, need, row
+
+ASSIGNEES = {
+    "dev": DEV,
+    "qa": QA,
+    "release": {"release"},
+    "product": {"pm", "product"},
+    "plan": {"pm", "dev_lead", "qa_lead", "qa"},
+}
+ORDER = "priority,first_at,id"
+CLOSED = {"done", "cancelled"}
+
+
+def task(db, key):
+    t = row(db, "SELECT * FROM tasks WHERE id=?", key)
+    need(t, f"工单不存在 {key}")
+    return dict(t)
+
+
+def iteration(db, name):
+    need(row(db, "SELECT 1 FROM iterations WHERE id=?", name), "迭代尚未登记")
+    return name
+
+
+def update(db, t, **changes):
+    # Column names come from local keyword arguments only.
+    cols = ",".join(f"{key}=?" for key in changes)
+    cur = db.execute(
+        f"UPDATE tasks SET {cols},updated=?,version=version+1 WHERE id=? AND version=?",
+        (*changes.values(), time.time_ns(), t["id"], t["version"]),
+    )
+    need(cur.rowcount == 1, "工单状态已变化，请重新读取")
+    return task(db, t["id"])
+
+
+def lead(db, roles):
+    result = row(
+        db,
+        """SELECT id FROM members WHERE role=? AND status='active'""",
+        "dev_lead" if roles == DEV else "qa_lead",
+    )
+    return result[0] if result else None
+
+
+def can_assign(db, who, kind):
+    role = member(db, who)["role"]
+    if role == "pm":
+        return
+    need(
+        (kind in ("dev", "bug") and role == "dev_lead")
+        or (kind == "qa" and (role == "qa_lead" or (role == "qa" and not lead(db, QA)))),
+        "只有 PM 或相应组长可分配",
+    )
+
+
+def priority(data):
+    p = data.get("priority", 2)
+    need(type(p) is int and p in range(4), "priority 需要 0 至 3 的整数")
+    return p
+
+
+def check_pair(db, primary, backup):
+    member(db, primary, DEV)
+    if backup is not None:
+        member(db, backup, DEV)
+        need(primary != backup, "主备不能相同")
+
+
+def insert(
+    db,
+    d,
+    kind,
+    assignee,
+    *,
+    status="queued",
+    primary=None,
+    backup=None,
+    tester=None,
+    source=None,
+    target=None,
+    fingerprint=None,
+):
+    key, it = ident(d), iteration(db, ident(d, "iteration"))
+    now = time.time_ns()
+    db.execute(
+        """INSERT INTO tasks(id,iteration,kind,scope,criteria,priority,status,assignee,
+        primary_dev,backup,tester,source,target,fingerprint,first_at,updated,details)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            key,
+            it,
+            kind,
+            field(d, "scope"),
+            field(d, "criteria"),
+            priority(d),
+            status,
+            assignee,
+            primary,
+            backup,
+            tester,
+            source,
+            target,
+            fingerprint,
+            now,
+            now,
+            json.dumps(d, ensure_ascii=False),
+        ),
+    )
+    deps = d.get("depends", [])
+    need(isinstance(deps, list), "depends 应为工单号数组")
+    for dep in deps:
+        need(isinstance(dep, str) and dep != key, "依赖编号无效")
+        need(task(db, dep)["status"] != "cancelled", "不能依赖取消的任务")
+        db.execute("INSERT INTO deps VALUES(?,?)", (key, dep))
+    return task(db, key)
+
+
+def create_task(db, d, who):
+    kind, owner = field(d, "kind"), ident(d, "assignee")
+    need(kind in ASSIGNEES, "未知工单类型，缺陷请用 bug")
+    can_assign(db, who, kind)
+    member(db, owner, ASSIGNEES[kind])
+    primary = owner if kind == "dev" else None
+    if primary:
+        check_pair(db, owner, d.get("backup"))
+    else:
+        need(d.get("backup") is None, "只有开发任务能指定备开发")
+    return insert(db, d, kind, owner, primary=primary, backup=d.get("backup"))
+
+
+def eligible(db, who, p):
+    if not who:
+        return False
+    m = member(db, who, active=False)
+    if m["role"] not in DEV or m["status"] != "active":
+        return False
+    return not row(
+        db,
+        """SELECT 1 FROM tasks WHERE assignee=? AND priority<?
+            AND (status='running' OR id IN (SELECT id FROM ready))""",
+        who,
+        p,
+    )
+
+
+def defect(db, d, who):
+    member(db, who, QA)
+    it, fp = iteration(db, ident(d, "iteration")), field(d, "fingerprint")
+    for key in ("observed", "steps", "severity", "evidence", "found_in"):
+        field(d, key)
+    old = row(
+        db, "SELECT id,status FROM tasks WHERE kind='bug' AND iteration=? AND fingerprint=?", it, fp
+    )
+    if old:
+        need(
+            old["status"] not in CLOSED,
+            f"旧缺陷 {old['id']} 已结单。复发时用新指纹登记回归单，source 关联旧编号",
+        )
+        return {"duplicate_of": old[0], "evidence_in_history": True}
+    source, target = d.get("source"), d.get("target")
+    if source is not None:
+        ident(d, "source")
+        task(db, source)
+    need(target is None or isinstance(target, str) and target, "target 必须是有效工单号")
+    primary = backup = owner = None
+    if target:
+        t = task(db, target)
+        need(
+            t["iteration"] == it and t["kind"] == "dev" and t["status"] != "cancelled",
+            "target 必须是修复目标迭代的开发任务",
+        )
+        primary, backup = t["primary_dev"], t["backup"]
+        for candidate in (primary, backup):
+            if eligible(db, candidate, priority(d)):
+                owner = candidate
+                break
+    state = "queued"
+    if not owner:
+        owner = lead(db, DEV) or row(db, "SELECT id FROM members WHERE role='pm'")[0]
+        state = "triage"
+    # Keep the source and target references, not stale ownership copies.
+    return insert(
+        db, d, "bug", owner, status=state, tester=who, source=source, target=target, fingerprint=fp
+    )
+
+
+def sync_wakes(db):
+    # Advisory queue only. Nothing here can send a message.
+    db.execute("""DELETE FROM wakes WHERE member NOT IN
+           (SELECT assignee FROM ready UNION SELECT assignee FROM tasks WHERE status='triage'
+            UNION SELECT to_id FROM transfers)
+           OR member NOT IN (SELECT id FROM members WHERE status='active')
+           OR member IN (SELECT assignee FROM tasks WHERE status='running')""")
+    db.execute(
+        """INSERT OR IGNORE INTO wakes(member,token)
+        SELECT id,? FROM members WHERE status='active'
+        AND id IN (SELECT assignee FROM ready UNION SELECT assignee FROM tasks WHERE status='triage'
+                   UNION SELECT to_id FROM transfers)
+        AND id NOT IN (SELECT assignee FROM tasks WHERE status='running')""",
+        (time.time_ns(),),
+    )
+
+
+def current(db, who):
+    return row(db, "SELECT * FROM tasks WHERE assignee=? AND status='running'", who)
+
+
+def take(db, who, checkpoint=False):
+    m = member(db, who, active=False)
+    running = current(db, who)
+    if running and not checkpoint:
+        return dict(running)
+    if m["status"] == "draining":
+        return dict(running) if running else None
+    need(m["status"] == "active", "该成员不在本轮排班")
+    next_task = row(db, f"SELECT * FROM ready WHERE assignee=? ORDER BY {ORDER} LIMIT 1", who)
+    if running:
+        if (
+            not next_task
+            or next_task["priority"] >= running["priority"]
+            or next_task["priority"] > 1
+        ):
+            return dict(running)
+        update(db, running, status="retest" if running["tester"] == who else "queued")
+    if not next_task:
+        return None
+    return update(db, next_task, status="running")
+
+
+def transfer(db, action, d, who, t):
+    key = t["id"]
+    request = row(db, "SELECT * FROM transfers WHERE task=?", key)
+    if action == "offer":
+        need(not request, "已有交接等待确认")
+        field_name = d.get("field", "assignee")
+        need(field_name in {"assignee", "tester"}, "仅支持 assignee 或 tester")
+        need(who == t[field_name], "由当前负责人发起交接")
+        need(t["status"] != "triage", "先由组长分配实际修复人")
+        is_qa = t["kind"] == "bug" and (field_name == "tester" or t["tester"] == who)
+        roles = (QA if is_qa else DEV) if t["kind"] == "bug" else ASSIGNEES[t["kind"]]
+        dest = ident(d, "to")
+        member(db, dest, roles)
+        need(dest != who, "接手人相同")
+        need(
+            not (t["status"] == "running" and t["assignee"] != who),
+            "他人正在修复，先等到安全节点再移交复测",
+        )
+        if t["status"] == "running":
+            t = update(db, t, status="retest" if t["tester"] == who else "queued")
+        db.execute(
+            "INSERT INTO transfers VALUES(?,?,?,?,?,?)",
+            (key, who, dest, field_name, field(d, "note"), t["version"]),
+        )
+        return {"pending": key, "to": dest}
+    need(request, "没有待确认交接")
+    if action == "withdraw":
+        need(who == request["from_id"] or member(db, who)["role"] == "pm", "无权撤回")
+        db.execute("DELETE FROM transfers WHERE task=?", (key,))
+        return {"withdrawn": key}
+    need(request["to_id"] == who and t["version"] == request["version"], "接手人或版本不符")
+    if t["kind"] == "bug":
+        roles = QA if t["tester"] == request["from_id"] else DEV
+    else:
+        roles = ASSIGNEES[t["kind"]]
+    member(db, who, roles)
+    changes = {request["field"]: who}
+    if t["tester"] == request["from_id"]:
+        changes["tester"] = who
+        if t["assignee"] == t["tester"]:
+            changes["assignee"] = who
+    db.execute("DELETE FROM transfers WHERE task=?", (key,))
+    return update(db, t, **changes)
+
+
+def run(db, action, d):
+    who = ident(d, "actor")
+    m = member(db, who, active=False)
+    need(m["status"] in ("active", "draining"), "成员未在岗")
+    if action == "iteration":
+        member(db, who, {"pm"})
+        db.execute(
+            "INSERT INTO iterations VALUES(?,?,?)",
+            (ident(d), field(d, "goal"), field(d, "criteria")),
+        )
+        return d
+    if action == "task":
+        return create_task(db, d, who)
+    if action == "bug":
+        return defect(db, d, who)
+    if action in {"claim", "checkpoint"}:
+        before = current(db, who)
+        if action == "checkpoint":
+            field(d, "note")
+        after = take(db, who, action == "checkpoint")
+        return {
+            "current": after,
+            "acquired": bool(after and (not before or before["id"] != after["id"])),
+            "previous": before["id"] if before else None,
+        }
+    if action == "wake-sent":
+        target = ident(d, "recipient")
+        member(db, who)
+        need(
+            row(
+                db,
+                "SELECT 1 FROM routes WHERE sender=? AND recipient=? AND purpose=?",
+                who,
+                target,
+                ident(d, "purpose"),
+            ),
+            "无对应通信依据记录",
+        )
+        cur = db.execute(
+            "UPDATE wakes SET sent=? WHERE member=? AND token=? AND sent IS NULL",
+            (field(d, "receipt"), target, d.get("token")),
+        )
+        need(cur.rowcount == 1, "唤醒已经变更或已发出，请先核实")
+        return {"recorded": target}
+    t = task(db, ident(d))
+    need(t["status"] not in CLOSED, "任务已结束")
+    if "version" in d:
+        need(d["version"] == t["version"], "过期回执，请重新核对工单")
+    if action in {"offer", "receive", "withdraw"}:
+        return transfer(db, action, d, who, t)
+    need(not row(db, "SELECT 1 FROM transfers WHERE task=?", t["id"]), "先完成或撤回交接")
+    bug = t["kind"] == "bug"
+    if action == "pair":
+        can_assign(db, who, "dev")
+        need(t["kind"] == "dev", "请指定开发任务")
+        primary = ident(d, "primary")
+        check_pair(db, primary, d.get("backup"))
+        return update(db, t, primary_dev=primary, backup=d.get("backup"))
+    if action == "dispatch":
+        can_assign(db, who, "bug")
+        need(bug and t["status"] in ("triage", "queued"), "已经开工的缺陷需先移交")
+        owner = ident(d, "assignee")
+        member(db, owner, DEV)
+        field(d, "note")
+        return update(db, t, assignee=owner, status="queued")
+    if action in {"cancel", "priority"}:
+        member(db, who, {"pm"})
+        field(d, "note")
+        if action == "priority":
+            need("priority" in d, "缺少 priority")
+            return update(db, t, priority=priority(d))
+        need(t["status"] != "running", "先确认停止点并暂停")
+        return update(db, t, status="cancelled")
+    if action == "integrate":
+        member(db, who, DEV)
+        replacing = t["status"] in ("retest", "blocked") and t["tester"] == t["assignee"]
+        need(
+            bug
+            and (t["status"] == "fixed" or replacing)
+            and (m["role"] == "dev_lead" or not lead(db, DEV)),
+            "请由集成人确认已修复缺陷，复测中请先暂停",
+        )
+        candidate = field(d, "candidate")
+        record = row(
+            db,
+            "SELECT * FROM quality_candidates WHERE iteration=? ORDER BY seq DESC LIMIT 1",
+            t["iteration"],
+        )
+        need(record and record["id"] == candidate, "需要本轮最新候选")
+        revision = json.loads(record["details"])["revision"]
+        for old_id in (t["candidate"], json.loads(t["details"])["found_in"]):
+            if not old_id:
+                continue
+            previous = row(db, "SELECT details FROM quality_candidates WHERE id=?", old_id)
+            old_revision = json.loads(previous[0])["revision"] if previous else old_id
+            need(candidate != old_id and old_revision != revision, "复测需要不同的候选和构建")
+        member(db, t["tester"], QA)
+        return update(db, t, status="retest", assignee=t["tester"], candidate=candidate)
+    need(t["assignee"] == who, "只能操作自己名下的任务")
+    if action == "resume":
+        need(t["status"] == "blocked", "任务未阻塞")
+        field(d, "note")
+        return update(db, t, status="retest" if t["tester"] == who else "queued")
+    need(t["status"] == "running", "先领取任务")
+    if action == "block":
+        field(d, "note")
+        outcome = update(db, t, status="blocked")
+    elif action == "finish":
+        field(d, "evidence")
+        if bug:
+            need(m["role"] in DEV, "复测人请用 retest")
+        outcome = update(db, t, status="fixed" if bug else "done")
+    elif action == "retest":
+        need(bug and t["tester"] == who and m["role"] in QA, "仅当前复测人可复测")
+        field(d, "evidence")
+        current_candidate = row(
+            db,
+            "SELECT * FROM quality_candidates WHERE iteration=? ORDER BY seq DESC LIMIT 1",
+            t["iteration"],
+        )
+        need(
+            current_candidate
+            and current_candidate["id"] == t["candidate"] == field(d, "candidate"),
+            "拒绝旧候选回执",
+        )
+        spec = json.loads(current_candidate["details"])
+        need(who not in spec["authors"] and who != spec["actor"], "不能复测自己的实现")
+        result = field(d, "result")
+        need(result in {"pass", "fail"}, "需要 pass 或 fail")
+        if result == "pass":
+            outcome = update(db, t, status="done")
+        else:
+            owner = lead(db, DEV) or row(db, "SELECT id FROM members WHERE role='pm'")[0]
+            outcome = update(db, t, status="triage", assignee=owner)
+    else:
+        raise ValueError("未知操作")
+    return {"result": outcome, "next": take(db, who)}

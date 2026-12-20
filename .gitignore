@@ -1,0 +1,20 @@
+# Local design history and per-project private state
+/outputs/
+.joke-team/
+.jtm/
+TEAM.md
+*.sqlite3
+*.sqlite3-*
+*.db
+jtm-*.bak.json
+joke_team_manager.notifications.json
+hooks.json
+.env
+.env.*
+.DS_Store
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+*.jtm-lock/
+dist/

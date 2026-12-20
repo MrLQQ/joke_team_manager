@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" width="1200" height="650" role="img" aria-labelledby="title desc">
+  <title id="title">草台班子管理 · 需求、缺陷与交付流程</title>
+  <desc id="desc">PM 确认范围，开发拆单并提测，QA 独立验证。缺陷直达主开发，主忙时找可接手的备开发，归属不明或主备均忙时找开发组长。修复后的新候选交原 QA 复测。通过后由 PM 验收产品，发布人只执行获准动作。</desc>
+  <style>
+    text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif; fill: #123c40 }
+    .heading { font-size: 31px; font-weight: 700 }
+    .tag { font-size: 17px; fill: #436865; letter-spacing: 1px }
+    .step { font-size: 24px; font-weight: 700 }
+    .detail { font-size: 19px; fill: #395d60 }
+    .white { fill: white }
+    .card { fill: white; stroke: #a7c9c4; stroke-width: 2 }
+    .fix { fill: #fff6ec; stroke: #e9ad76; stroke-width: 2 }
+    .label { font-size: 20px; font-weight: 600; fill: #a3450f }
+    .lines { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <rect width="1200" height="650" rx="22" fill="#f5f9f7"/>
+  <rect x="34" y="32" width="12" height="29" rx="5" fill="#eb8735"/>
+  <text class="heading" x="63" y="58">需求、缺陷与交付流程</text>
+  <text class="tag" x="1165" y="54" text-anchor="end">草台班子管理　 /　 CODEX</text>
+  <path d="M34 83H1166" stroke="#c8ddda" stroke-width="2"/>
+
+  <g class="lines" stroke="#267c74">
+    <path d="M236 170H263m-9-7 9 7-9 7M468 170H495m-9-7 9 7-9 7M700 170H727m-9-7 9 7-9 7M932 170H959m-9-7 9 7-9 7"/>
+  </g>
+  <g text-anchor="middle">
+    <rect class="card" x="36" y="117" width="200" height="106" rx="14"/>
+    <text class="step" x="136" y="160">需求确认</text>
+    <text class="detail" x="136" y="196">PM 明确验收标准</text>
+    <rect class="card" x="268" y="117" width="200" height="106" rx="14"/>
+    <text class="step" x="368" y="160">开发提测</text>
+    <text class="detail" x="368" y="196">拆单、实现与集成</text>
+    <rect x="500" y="117" width="200" height="106" rx="14" fill="#075c59"/>
+    <text class="step white" x="600" y="160">独立测试</text>
+    <text class="detail white" x="600" y="196">QA 验证候选版本</text>
+    <rect class="card" x="732" y="117" width="200" height="106" rx="14"/>
+    <text class="step" x="832" y="160">产品验收</text>
+    <text class="detail" x="832" y="196">PM 核对交付范围</text>
+    <rect class="card" x="964" y="117" width="200" height="106" rx="14"/>
+    <text class="step" x="1064" y="160">获准后发布</text>
+    <text class="detail" x="1064" y="196">逐项核验实际结果</text>
+  </g>
+
+  <g class="lines" stroke="#cd661f">
+    <path d="M558 224V292M190 335V304Q190 292 202 292H870Q882 292 882 304V335M536 292V335"/>
+    <path d="M182 325L190 335 198 325M528 325L536 335 544 325M874 325L882 335 890 325"/>
+    <path d="M190 450V480Q190 492 202 492H870Q882 492 882 480V450M536 450V532m-8-10 8 10 8-10"/>
+  </g>
+  <text x="537" y="264" text-anchor="end" class="label">发现缺陷，查重后按本轮主备派单</text>
+  <g text-anchor="middle">
+    <rect class="fix" x="36" y="340" width="308" height="110" rx="14"/>
+    <text class="detail" x="190" y="381">主开发可以接单</text>
+    <text class="step" x="190" y="421">QA 直接交给主开发</text>
+    <rect class="fix" x="382" y="340" width="308" height="110" rx="14"/>
+    <text class="detail" x="536" y="381">主开发忙于更紧急的任务</text>
+    <text class="step" x="536" y="421">QA 交给有空的备开发</text>
+    <rect class="fix" x="728" y="340" width="308" height="110" rx="14"/>
+    <text class="detail" x="882" y="381">归属不明或主备均忙</text>
+    <text class="step" x="882" y="421">开发组长亲自修复或分派</text>
+    <rect x="255" y="538" width="562" height="79" rx="14" fill="#dff2ed" stroke="#97c6be" stroke-width="2"/>
+    <text class="step" x="536" y="586">修复、自测并集成到新候选版本</text>
+  </g>
+  <path class="lines" stroke="#267c74" d="M818 578H1104Q1120 578 1120 562V278Q1120 262 1104 262H678Q662 262 662 246V229m-8 10 8-10 8 10"/>
+  <text class="detail" x="888" y="252" text-anchor="middle" style="font-weight:600;fill:#075c59">原 QA 复测缺陷与关联流程</text>
+</svg>
